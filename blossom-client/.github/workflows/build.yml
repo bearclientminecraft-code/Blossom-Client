@@ -1,0 +1,33 @@
+name: build
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+
+      # Checks that need no Minecraft: they run first and fail fast.
+      - name: GUI headless check (full menu against stand-ins)
+        run: |
+          SRC=src/main/java/dev/blossom
+          mkdir -p /tmp/hc
+          javac -encoding UTF-8 -d /tmp/hc \
+            $(find tools/headless-check/stubs -name '*.java') $(find $SRC/render/core -name '*.java') \
+            $SRC/render/mc/text/FontStyle.java $(find $SRC/client -name '*.java') \
+            src/test/java/dev/blossom/client/gui/GuiSelfTest.java tools/headless-check/Harness.java
+          cp -r src/main/resources/* /tmp/hc/
+          java -cp /tmp/hc dev.blossom.client.gui.GuiSelfTest
+          java -cp /tmp/hc dev.blossom.client.gui.Harness
+
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "9.2.1" }
+      - name: Pure-core self test
+        run: gradle selfTest guiSelfTest --no-daemon
+      - name: Build the mod
+        run: gradle build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blossom-client-mc1.21.11
+          path: build/libs/*.jar
