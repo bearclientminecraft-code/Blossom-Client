@@ -9,7 +9,7 @@ public interface Theme {
     // ---- from the Visual Theme ----
     float glassAmount();          // 0 flat .. 1 Liquid Glass
     float radiusScale();          // theme roundness x the user's Corner Radius setting
-    float animationSpeed();       // user's Animation Speed (1 = normal); durations are divided by it
+    float animationSpeed();       // user's Animation Speed 0..2 (1 = normal, 0 = no animations); durations are divided by it
     int windowFlat();
     int glassTint();
     int sidebarSurface();

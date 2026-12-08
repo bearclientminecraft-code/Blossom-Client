@@ -1,0 +1,20 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "dev.blossom.visuals.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "blossom_render.refmap.json",
+  "client": [
+    "CameraMixin",
+    "ChatHudMixin",
+    "ChatScreenMixin",
+    "ClientWorldPropertiesMixin",
+    "DebugHudMixin",
+    "FogRendererMixin",
+    "HeldItemRendererMixin",
+    "WorldRendererOutlineMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

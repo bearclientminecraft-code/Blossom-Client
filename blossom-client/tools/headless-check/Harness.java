@@ -82,6 +82,7 @@ public final class Harness {
         appearanceLook();
         themesAndConfig();
         manyCards();
+        stage2();
         System.out.println(checks + " checks, " + failures + " failures; shapes=" + Render2D.shapes + " texts=" + TextRenderer.texts + " glass=" + Render2D.glass);
         if (failures > 0) System.exit(1);
     }
@@ -419,7 +420,7 @@ public final class Harness {
         check(c.visualThemes().current() == VisualTheme.LIGHT, "tile 2 selects Light");
         check(c.accentThemes().current() == BlossomTheme.THEME, "accent untouched by the visual switch");
         // language segments
-        double ly = content.y() + (22 + 5 + 54 + 5 + 60 + 5 + 36 - 6 - 5) * u;
+        double ly = content.y() + (22 + 5 + 54 + 5 + 61 + 5 + 36 - 6 - 5) * u;
         double segW = (content.w() - 16 * u - 8 * u) / 3;
         ui.click(content.x() + 8 * u + (segW + 4 * u) * 0 + segW / 2, ly, 0);
         check(c.language().code().equals("ru"), "first segment selects Russian: " + c.language().code());
@@ -438,18 +439,18 @@ public final class Harness {
         Rect content = l.content().inset(8f * u);
         var ap = c.appearance();
         check(ap.animationSpeed() == 1.0f && ap.panelOpacity() == 1.0f && ap.cornerRadius() == 1.3f, "defaults: 1.0x, 100%, 130%");
-        // rows: card top = 22 + 5 + 54 + 5; sliders start 21 below it, 12.5 apart; the track sits 8.6 into a row
+        // rows: card top = 22 + 5 + 54 + 5; sliders start 20.5 below it, 13 apart; the track sits 9.4 into a row (centre 10.6)
         double card = content.y() + (22 + 5 + 54 + 5) * u;
         double x0 = content.x() + (8 + 2.5f) * u, trackW = content.w() - (16 + 5) * u;
         double[] rowY = new double[3];
-        for (int i = 0; i < 3; i++) rowY[i] = card + (21 + 12.5 * i + 9.8) * u;
-        // speed: left end 0.5x, right end 2.0x, middle 1.3x (snapped to 0.1)
+        for (int i = 0; i < 3; i++) rowY[i] = card + (20.5 + 13 * i + 10.6) * u;
+        // speed: left end 0x (animations off), right end 2.0x, middle 1.0x (snapped to 0.01)
         ui.click(x0 - 1, rowY[0], 0);
-        check(ap.animationSpeed() == 0.5f, "speed slider left end = 0.5x: " + ap.animationSpeed());
+        check(ap.animationSpeed() == 0.0f, "speed slider left end = 0.00x: " + ap.animationSpeed());
         ui.click(x0 + trackW + 1, rowY[0], 0);
         check(ap.animationSpeed() == 2.0f, "speed slider right end = 2.0x: " + ap.animationSpeed());
         ui.click(x0 + trackW * 0.5, rowY[0], 0);
-        check(Math.abs(ap.animationSpeed() - 1.25f) < 0.06f, "speed slider middle ~1.25x (snapped to 0.1): " + ap.animationSpeed());
+        check(Math.abs(ap.animationSpeed() - 1.0f) < 0.06f, "speed slider middle ~1.00x: " + ap.animationSpeed());
         ui.click(x0 - 1, rowY[1], 0);
         check(ap.panelOpacity() == 0.4f, "opacity slider left end = 40%: " + ap.panelOpacity());
         ui.click(x0 - 1, rowY[2], 0);
@@ -531,16 +532,18 @@ public final class Harness {
         Rect content = l.content().inset(8f * u);
         TextRenderer.drawn.clear(); ui.render(2);
         check(TextRenderer.drawn.contains("Blossom Theme") && TextRenderer.drawn.contains("Selected"), "Blossom card with selected marker");
-        c.accentThemes().register(new AccentTheme("mint", "Mint", new AccentPalette(0xFF101A16, 0xFF1F4A3A, 0xFF4CC9A0, 0xFFA8EBD6, 0xFFE8D27A)));
+        check(c.accentThemes().all().size() == 18 && c.accentThemes().all().get(0) == BlossomTheme.THEME, "Blossom plus the 17 themes of premium_themes.xlsx are registered, Blossom first");
         TextRenderer.drawn.clear(); ui.render(2);
-        check(TextRenderer.drawn.contains("Mint"), "a newly registered accent theme appears in the grid");
+        check(TextRenderer.drawn.contains("Alpine Mist"), "the first premium theme is drawn in the grid (second card)");
+        c.accentThemes().register(new AccentTheme("mint", "Mint", new AccentPalette(0xFF101A16, 0xFF1F4A3A, 0xFF4CC9A0, 0xFFA8EBD6, 0xFFE8D27A)));
+        check(c.accentThemes().all().size() == 19 && c.accentThemes().find("mint") != null, "a newly registered accent theme is listed after the premium ones");
         float gap = dev.blossom.client.gui.layout.ThemeGridLayout.GAP * u;
         float ch = dev.blossom.client.gui.layout.ThemeGridLayout.cardHeight(content.h(), gap);
         float cw = dev.blossom.client.gui.layout.ThemeGridLayout.cardWidth(content.w(), gap, 0f);
         check(cw < content.w() * 0.55f, "a theme card is one compact cell, not the full width: " + cw + " of " + content.w());
         // second card sits in the RIGHT column of the first row
         ui.click(content.x() + cw + gap + 20 * u, content.y() + ch / 2, 0);
-        check(c.accentThemes().current().id().equals("mint"), "clicking the second card (right column, first row) selects it");
+        check(c.accentThemes().current().id().equals("alpine-mist"), "clicking the second card (right column, first row) selects it: " + c.accentThemes().current().id());
         check(c.visualThemes().current() == VisualTheme.DARK, "visual theme untouched");
         c.setAccentTheme("blossom");
 
@@ -603,5 +606,155 @@ public final class Harness {
             }
         }
         check(true, "many cards at all sizes");
+    }
+
+    // ---- stage 2: typed values, arrows, close animation, selection strip, UID, speed 0 ----
+    static boolean clickAnyOf(Ui ui, double y, double... xs) {
+        for (double x : xs) { ui.click(x, y, 0); if (ui.view.capturesKeys()) return true; }
+        return false;
+    }
+
+    static void stage2() throws Exception {
+        // -- typing a number into a slider value
+        Path dir = Files.createTempDirectory("hs2"); GuiContext c = ctx(dir);
+        Ui ui = new Ui(c, 960, 540); ui.tab("settings"); ui.render(30);
+        MenuLayout l = ui.layout(); float u = l.u();
+        Rect content = l.content().inset(8f * u);
+        var ap = c.appearance();
+        double card = content.y() + (22 + 5 + 54 + 5) * u;
+        double[] rowTop = {card + 20.5 * u, card + 33.5 * u, card + 46.5 * u};
+        double[] valueX = {content.right() - 10 * u, content.right() - 15 * u};
+        check(!ui.view.capturesKeys(), "no key capture before editing");
+        check(clickAnyOf(ui, rowTop[0] + 3.5 * u, valueX), "clicking the speed number opens the editor (keys captured)");
+        ui.type("1,32"); ui.key(257);
+        check(Math.abs(ap.animationSpeed() - 1.32f) < 1e-6f && !ui.view.capturesKeys(), "typed 1,32 -> speed 1.32 (" + ap.animationSpeed() + ")");
+        TextRenderer.drawn.clear(); ui.render(2);
+        check(drawn("1.32x"), "the slider shows 1.32x");
+        check(clickAnyOf(ui, rowTop[1] + 3.5 * u, valueX), "opacity number opens the editor");
+        ui.type("67"); ui.key(257);
+        check(Math.abs(ap.panelOpacity() - 0.67f) < 1e-6f, "typed 67 -> opacity 67%: " + ap.panelOpacity());
+        check(clickAnyOf(ui, rowTop[2] + 3.5 * u, valueX), "corner number opens the editor");
+        ui.type("250"); ui.key(257);
+        check(ap.cornerRadius() == 2.0f, "typed 250 -> clamped to 200%: " + ap.cornerRadius());
+        // the old text is replaced by the first typed character, backspace on a fresh field clears it
+        check(clickAnyOf(ui, rowTop[0] + 3.5 * u, valueX), "reopen speed");
+        ui.type("0.5"); ui.key(256);
+        check(Math.abs(ap.animationSpeed() - 1.32f) < 1e-6f && !ui.view.capturesKeys(), "Esc cancels the edit: " + ap.animationSpeed());
+        check(clickAnyOf(ui, rowTop[0] + 3.5 * u, valueX), "reopen speed again");
+        ui.type("--"); ui.key(257);
+        check(Math.abs(ap.animationSpeed() - 1.32f) < 1e-6f, "unparsable text changes nothing: " + ap.animationSpeed());
+        check(clickAnyOf(ui, rowTop[0] + 3.5 * u, valueX), "reopen speed (click-away)");
+        ui.type("0.5");
+        Rect sb = l.sidebar();
+        ui.click(sb.centerX(), sb.y() + 4 * u, 0);   // empty sidebar area
+        check(Math.abs(ap.animationSpeed() - 0.5f) < 1e-6f && !ui.view.capturesKeys(), "clicking elsewhere applies the edit: " + ap.animationSpeed());
+        check(clickAnyOf(ui, rowTop[0] + 3.5 * u, valueX), "reopen speed (menu key)");
+        boolean closedByKey = ui.view.capturesKeys();
+        ui.key(344);
+        check(closedByKey && ui.view.capturesKeys(), "the menu key is swallowed while typing (menu stays, editor stays)");
+        ui.key(256);
+        // dragging still works and lands on a 0.01 step
+        double x0 = content.x() + (8 + 2.5f) * u, trackW = content.w() - (16 + 5) * u;
+        ui.click(x0 + trackW * 0.66, rowTop[0] + 10.6 * u, 0);
+        float sp = ap.animationSpeed();
+        check(Math.abs(sp * 100f - Math.round(sp * 100f)) < 1e-3f && sp > 1.0f && sp < 1.6f, "drag lands on a 0.01 step: " + sp);
+
+        // -- speed 0: every animation is instant, the menu still draws
+        c.setAnimationSpeed(0f); ui.render(2);
+        Object probe = new Object();
+        ui.frame.anim(probe, "k", 0f, 200f, dev.blossom.render.core.Easing.LINEAR);
+        ui.render(1);
+        check(ui.frame.anim(probe, "k", 1f, 200f, dev.blossom.render.core.Easing.LINEAR) == 1f, "speed 0: an animation finishes at once");
+        c.setVisualTheme(VisualTheme.LIGHT);
+        check(!c.visualThemes().transitioning(), "speed 0: theme change is instant");
+        c.setVisualTheme(VisualTheme.DARK); c.setAnimationSpeed(1f); ui.render(20);
+
+        // -- the selection pill has no accent strip on its left edge
+        ui.tab("combat"); ui.render(40);
+        Render2D.rec = true; Render2D.ops.clear(); ui.render(2); Render2D.rec = false;
+        int strips = 0;
+        for (Render2D.Op o : Render2D.ops) if (o.kind().equals("fill") && Math.abs(o.w() - 1.1f * u) < 0.02f && Math.abs(o.h() - 5.2f * u) < 0.02f) strips++;
+        check(strips == 0, "no accent strip on the selected tab (" + strips + ")");
+
+        // -- arrows scroll the module list
+        Path adir = Files.createTempDirectory("hs2a"); GuiContext ac = ctx(adir);
+        for (int i = 0; i < 14; i++) ac.registerModule(new dev.blossom.client.gui.module.Module("extra" + i, "Extra " + i, "demo.description", ModuleCategory.COMBAT, List.of(), null));
+        Ui aui = new Ui(ac, 640, 360); aui.tab("combat"); aui.render(40);
+        MenuLayout al = aui.layout(); float au = al.u();
+        TextRenderer.drawn.clear(); aui.render(2);
+        check(drawn("Bool Demo") && !drawn("Slider Demo"), "list starts at the top");
+        for (int i = 0; i < 4; i++) aui.key(264);
+        aui.render(30); TextRenderer.drawn.clear(); aui.render(2);
+        check(!drawn("Bool Demo"), "Arrow Down scrolls the list down");
+        for (int i = 0; i < 30; i++) aui.key(265);
+        aui.render(30); TextRenderer.drawn.clear(); aui.render(2);
+        check(drawn("Bool Demo"), "Arrow Up scrolls back to the top");
+        for (int i = 0; i < 90; i++) aui.key(264);
+        aui.render(30); TextRenderer.drawn.clear(); aui.render(2);
+        check(drawn("Slider Demo") && !drawn("Bool Demo"), "Arrow Down reaches the end of the list and stops");
+
+        // -- typing a module setting value (Slider Demo: range 1..6 step 0.01)
+        Path mdir = Files.createTempDirectory("hs2m"); GuiContext mc = ctx(mdir);
+        Ui mui = new Ui(mc, 960, 540); mui.tab("combat"); mui.render(30);
+        MenuLayout ml = mui.layout(); float mu = ml.u();
+        Rect mcontent = ml.content().inset(8f * mu);
+        mui.click(mcontent.x() + 30 * mu, mcontent.y() + (2 * 24 + 10) * mu, 1);   // right click: expand the third card (Slider Demo)
+        mui.render(30);
+        var range = (NumberSetting) mc.modules().find("demo_slider").settings().get(0);
+        double panelY = mcontent.y() + 2 * 24 * mu + 20 * mu + 4 * mu + 3 * mu;   // third card: header + inset + pad = first setting row
+        double vx = mcontent.right() - 16 * mu;
+        boolean opened = clickAnyOf(mui, panelY + 4.5 * mu, vx, vx - 2 * mu, vx + 2 * mu);
+        check(opened, "clicking a module slider's number opens the editor");
+        mui.type("4,3"); mui.key(257);
+        check(Math.abs(range.value() - 4.3) < 1e-9, "module setting typed 4,3 -> 4.3: " + range.value());
+
+        // -- close animation
+        Path cdir = Files.createTempDirectory("hs2c"); GuiContext cc = ctx(cdir);
+        Ui cui = new Ui(cc, 960, 540); cui.tab("settings"); cui.render(30);
+        check(!cui.view.closing() && !cui.view.closeFinished(), "open menu is not closing");
+        cui.view.beginClose(); cui.render(1);
+        check(cui.view.closing() && !cui.view.closeFinished(), "one frame into the close animation the menu is still there");
+        check(cui.view.mouseClicked(500, 300, 0) && cui.view.keyPressed(70, 0, 0), "input is swallowed while closing");
+        int frames = 0; while (!cui.view.closeFinished() && frames < 200) { cui.render(1); frames++; }
+        check(cui.view.closeFinished() && frames >= 6 && frames <= 20, "close animation finishes after about 170 ms: " + frames + " frames");
+        cc.setAnimationSpeed(0f); Ui cui2 = new Ui(cc, 960, 540); cui2.view.beginClose(); cui2.render(2);
+        check(cui2.view.closeFinished(), "speed 0: closing is instant");
+        // alpha during the animation really falls (the opening and closing share one fade)
+        cc.setAnimationSpeed(1f);
+        Ui cui3 = new Ui(cc, 960, 540); cui3.render(40);
+        Render2D.rec = true; Render2D.ops.clear(); cui3.render(1); Render2D.rec = false;
+        int opaque = Render2D.ops.size();
+        cui3.view.beginClose();
+        Render2D.rec = true; Render2D.ops.clear(); cui3.render(6); Render2D.rec = false;
+        int minA = 255; for (Render2D.Op o : Render2D.ops) minA = Math.min(minA, Color.a(o.color()));
+        check(opaque > 0 && minA < 200, "the menu fades while closing (lowest alpha " + minA + ")");
+
+        // -- UID in the player card
+        Path udir = Files.createTempDirectory("hs2u"); GuiContext uc = ctx(udir);
+        Ui uui = new Ui(uc, 960, 540); uui.render(10);
+        TextRenderer.drawn.clear(); uui.render(2);
+        check(drawn("Steve") && TextRenderer.drawn.stream().anyMatch(t -> t.contains("Fabric 1.21.11")) && TextRenderer.drawn.stream().noneMatch(t -> t.startsWith("UID")), "no UID line before .uid is used");
+        UidCommand.handle(".uid 48213", uc);
+        TextRenderer.drawn.clear(); uui.render(2);
+        check(drawn("UID 48213") && drawn("Steve") && TextRenderer.drawn.stream().anyMatch(t -> t.contains("Fabric 1.21.11")), "player card shows name, Fabric 1.21.11 and UID 48213: " + TextRenderer.drawn.stream().filter(t -> t.startsWith("UID") || t.startsWith("Fabric")).toList());
+        // the card (now taller) stays inside the window and below the last tab row at every size
+        for (int[] sz : new int[][] {{240, 135}, {427, 240}, {960, 540}, {2560, 1440}}) {
+            MenuLayout pl = MenuLayout.compute(sz[0], sz[1], 0f);
+            Rect pr = dev.blossom.client.gui.layout.SidebarLayout.profile(pl.sidebar(), pl.u());
+            var rows = dev.blossom.client.gui.layout.SidebarLayout.compute(DefaultTabs.create(), pl.sidebar(), pl.u());
+            float lastRow = rows.get(rows.size() - 1).rect().bottom();
+            check(pr.y() >= lastRow && pr.bottom() <= pl.window().bottom() && pr.right() <= pl.sidebar().right(), sz[0] + "x" + sz[1] + ": player card below the tabs and inside the window");
+        }
+        // every premium theme draws in every Visual Theme without a failure
+        for (AccentTheme t : PremiumThemes.ALL) {
+            for (VisualTheme v : VisualTheme.values()) {
+                Path tdir = Files.createTempDirectory("hs2t"); GuiContext tc = ctx(tdir);
+                tc.setAccentTheme(t.id()); tc.setVisualTheme(v);
+                Ui tui = new Ui(tc, 960, 540); tui.render(5);
+                for (String tab : new String[] {"combat", "settings", "themes"}) tui.tab(tab);
+                tui.render(30);
+            }
+        }
+        check(true, "all premium themes render in all Visual Themes");
     }
 }

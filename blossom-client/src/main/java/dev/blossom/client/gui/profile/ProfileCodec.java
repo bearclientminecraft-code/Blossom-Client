@@ -12,6 +12,7 @@ import java.util.TreeMap;
  * <pre>
  * format=1
  * visualTheme=dark          accentTheme=blossom     language=ru     menuKey=344     lastTab=combat
+ * panelOpacity=0.85         cornerRadius=1.3        (Appearance; optional, older files simply lack them)
  * module.&lt;id&gt;.enabled=true
  * module.&lt;id&gt;.setting.&lt;settingId&gt;=value
  * </pre>
@@ -30,6 +31,8 @@ public final class ProfileCodec {
         if (d.language() != null) p.setProperty("language", d.language());
         if (d.menuKey() != null) p.setProperty("menuKey", Integer.toString(d.menuKey()));
         if (d.lastTab() != null) p.setProperty("lastTab", d.lastTab());
+        if (d.panelOpacity() != null) p.setProperty("panelOpacity", Float.toString(d.panelOpacity()));
+        if (d.cornerRadius() != null) p.setProperty("cornerRadius", Float.toString(d.cornerRadius()));
         for (Map.Entry<String, Boolean> e : d.enabled().entrySet()) p.setProperty("module." + e.getKey() + ".enabled", e.getValue().toString());
         for (Map.Entry<String, Map<String, String>> m : d.settings().entrySet()) {
             for (Map.Entry<String, String> s : m.getValue().entrySet()) {
@@ -57,6 +60,10 @@ public final class ProfileCodec {
         if (mk != null) {
             try { menuKey = Integer.parseInt(mk.trim()); } catch (NumberFormatException e) { ignored++; }
         }
+        Float opacity = finiteFloat(p.getProperty("panelOpacity"));
+        Float corner = finiteFloat(p.getProperty("cornerRadius"));
+        if (p.getProperty("panelOpacity") != null && opacity == null) ignored++;
+        if (p.getProperty("cornerRadius") != null && corner == null) ignored++;
         Map<String, Boolean> enabled = new TreeMap<>();
         Map<String, Map<String, String>> settings = new HashMap<>();
         for (String key : p.stringPropertyNames()) {
@@ -78,7 +85,18 @@ public final class ProfileCodec {
             }
         }
         return new ProfileData(blankToNull(p.getProperty("visualTheme")), blankToNull(p.getProperty("accentTheme")),
-            blankToNull(p.getProperty("language")), menuKey, blankToNull(p.getProperty("lastTab")), enabled, settings, ignored);
+            blankToNull(p.getProperty("language")), menuKey, blankToNull(p.getProperty("lastTab")), enabled, settings, ignored, opacity, corner);
+    }
+
+    /** A stored float, or null when absent, unparsable or not finite. */
+    private static Float finiteFloat(String text) {
+        if (text == null) return null;
+        try {
+            float v = Float.parseFloat(text.trim());
+            return Float.isFinite(v) ? v : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }

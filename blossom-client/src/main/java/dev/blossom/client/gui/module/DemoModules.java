@@ -22,8 +22,8 @@ public final class DemoModules {
     /** @param sink where each demo module goes, e.g. {@code GuiContext::registerModule} or {@code ModuleRegistry::register} */
     public static void register(Consumer<ModuleDescriptor> sink) {
         sink.accept(demo("demo_slider", "Slider Demo", ModuleCategory.COMBAT, List.of(
-            new NumberSetting("range", "demo.setting.range", 3.0, 1.0, 6.0, 0.5),
-            new NumberSetting("speed", "demo.setting.speed", 50, 0, 100, 5))));
+            new NumberSetting("range", "demo.setting.range", 3.0, 1.0, 6.0, 0.01),
+            new NumberSetting("speed", "demo.setting.speed", 50, 0, 100, 1))));
         sink.accept(demo("demo_plain", "Plain Demo", ModuleCategory.COMBAT, List.of()));
         sink.accept(demo("demo_bool", "Bool Demo", ModuleCategory.COMBAT, List.of(
             new BooleanSetting("only_players", "demo.setting.only_players", true))));
@@ -31,7 +31,7 @@ public final class DemoModules {
             modeSetting())));
         sink.accept(demo("demo_mixed", "Mixed Demo", ModuleCategory.VISUAL, List.of(
             new BooleanSetting("outline", "demo.setting.outline", true),
-            new NumberSetting("opacity", "demo.setting.opacity", 0.6, 0.0, 1.0, 0.05),
+            new NumberSetting("opacity", "demo.setting.opacity", 0.6, 0.0, 1.0, 0.01),
             modeSetting())));
         sink.accept(demo("demo_alpha", "Alpha Demo", ModuleCategory.VISUAL, List.of()));
         sink.accept(demo("demo_player", "Player Demo", ModuleCategory.PLAYER, List.of(

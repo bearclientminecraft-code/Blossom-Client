@@ -76,6 +76,7 @@ public final class GuiSelfTest {
         layout(); logo(); searchBar(); sidebar(); tabs(); themes(); contrast(); transitions(); settings(); modules(); search();
         codec(); names(); store(); context(); persistence(); i18n(); keys(); misc();
         appearance();
+        stage2();
         System.out.println(checks + " checks, " + failures + " failures");
         if (failures > 0) System.exit(1);
     }
@@ -595,7 +596,9 @@ public final class GuiSelfTest {
             check(!empty, lang + " has no empty values");
             int identical = 0;
             for (String k : files.get("en").stringPropertyNames()) if (files.get(lang).getProperty(k).equals(files.get("en").getProperty(k))) identical++;
-            check(identical < 12, lang + " is really translated (identical to en: " + identical + ")");
+            int proper = 0;   // proper names (the 17 premium theme names) and the UID label are the same in every language
+            for (String k : files.get("en").stringPropertyNames()) if ((k.startsWith("theme.") || k.equals("profile.uid")) && files.get(lang).getProperty(k).equals(files.get("en").getProperty(k))) proper++;
+            check(identical - proper < 12, lang + " is really translated (identical to en: " + (identical - proper) + ")");
         }
         // every tab/group/visual theme/accent theme/message key used by code exists
         List<String> needed = new ArrayList<>(List.of("search.placeholder", "search.empty", "modules.empty.title", "modules.empty.subtitle",
@@ -699,8 +702,8 @@ public final class GuiSelfTest {
         Appearance a = new Appearance();
         check(a.animationSpeed() == 1.0f && a.panelOpacity() == 1.0f && a.cornerRadius() == 1.3f, "appearance defaults");
         a.setAnimationSpeed(9f); check(a.animationSpeed() == 2.0f, "speed clamps high");
-        a.setAnimationSpeed(0.01f); check(a.animationSpeed() == 0.5f, "speed clamps low");
-        a.setAnimationSpeed(1.234f); check(a.animationSpeed() == 1.2f, "speed snaps to 0.1: " + a.animationSpeed());
+        a.setAnimationSpeed(-3f); check(a.animationSpeed() == 0.0f, "speed clamps low to 0 (animations off)");
+        a.setAnimationSpeed(1.234f); check(a.animationSpeed() == 1.23f, "speed snaps to 0.01: " + a.animationSpeed());
         a.setPanelOpacity(0.1f); check(a.panelOpacity() == 0.4f, "opacity floor 40%");
         a.setPanelOpacity(7f); check(a.panelOpacity() == 1.0f, "opacity cap 100%");
         a.setCornerRadius(-1f); check(a.cornerRadius() == 0f, "radius floor");
@@ -760,4 +763,125 @@ public final class GuiSelfTest {
         clock.addAndGet(VisualThemeManager.TRANSITION_NANOS / 2 + 10);
         check(!fast.transitioning(), "theme transition shortened by animation speed");
     }
+
+    // ---------------------------------------------------------------- stage 2: speed 0..2, typed values, themes, uid, profile appearance
+    static void stage2() throws Exception {
+        // animation speed 0..2 in steps of 0.01, every step reachable
+        Appearance a = new Appearance();
+        check(Appearance.SPEED_MIN == 0f && Appearance.SPEED_MAX == 2f && Appearance.SPEED_STEP == 0.01f, "speed range 0..2, step 0.01");
+        a.setAnimationSpeed(1.32f); check(a.animationSpeed() == 1.32f, "1.32 is selectable: " + a.animationSpeed());
+        boolean allSteps = true;
+        for (int k = 0; k <= 200; k++) { a.setAnimationSpeed(k / 100f); allSteps &= Math.abs(a.animationSpeed() - k / 100f) < 1e-6f; }
+        check(allSteps, "all 201 speed steps 0.00..2.00 are reachable");
+        boolean allPct = true;
+        for (int k = 40; k <= 100; k++) { a.setPanelOpacity(k / 100f); allPct &= Math.abs(a.panelOpacity() - k / 100f) < 1e-6f; }
+        for (int k = 0; k <= 200; k++) { a.setCornerRadius(k / 100f); allPct &= Math.abs(a.cornerRadius() - k / 100f) < 1e-6f; }
+        check(allPct, "every 1 % of panel opacity (40..100) and corner radius (0..200) is reachable");
+        check(Appearance.scaleMs(200f, 0f) == 0f && Appearance.scaleMs(200f, 2f) == 100f && Appearance.scaleMs(200f, 0.5f) == 400f && Appearance.scaleMs(200f, Float.NaN) == 0f, "scaleMs: 0 = off, 2x halves, 0.5x doubles");
+        check(Appearance.scaleNanos(280_000_000L, 0f) == 0L && Appearance.scaleNanos(280_000_000L, 2f) == 140_000_000L, "scaleNanos");
+        check(new ResolvedTheme(SurfaceTint.apply(VisualTheme.DARK.surface(), BlossomTheme.THEME.palette()), BlossomTheme.THEME.palette(), 1f, 1f, 0f).animationSpeed() == 0f, "ResolvedTheme keeps speed 0");
+        AtomicLong clock = new AtomicLong(1L);
+        Appearance off = new Appearance(); off.setAnimationSpeed(0f);
+        VisualThemeManager vm = new VisualThemeManager(VisualTheme.DARK, clock::get, off);
+        vm.set(VisualTheme.LIGHT);
+        check(!vm.transitioning() && vm.surface() == VisualTheme.LIGHT.surface(), "speed 0: Visual Theme switches instantly");
+
+        // typed numbers
+        check(dev.blossom.client.gui.layout.NumberText.parse("1.32").getAsDouble() == 1.32 && dev.blossom.client.gui.layout.NumberText.parse("1,32").getAsDouble() == 1.32, "'1.32' and '1,32' parse the same");
+        check(dev.blossom.client.gui.layout.NumberText.parse(" 67% ").getAsDouble() == 67.0 && dev.blossom.client.gui.layout.NumberText.parse("1.5x").getAsDouble() == 1.5, "trailing % and x are ignored");
+        check(dev.blossom.client.gui.layout.NumberText.parse(".5").getAsDouble() == 0.5 && dev.blossom.client.gui.layout.NumberText.parse("2.").getAsDouble() == 2.0 && dev.blossom.client.gui.layout.NumberText.parse("-3").getAsDouble() == -3.0, ".5, 2. and -3 parse");
+        for (String bad : new String[] {"", " ", "abc", "1.2.3", "1,2,3", "--1", "1e5", "NaN", "Infinity", "%", "x", "1 2", "0x10", null}) {
+            check(dev.blossom.client.gui.layout.NumberText.parse(bad).isEmpty(), "rejected: " + bad);
+        }
+        NumberSetting ns = new NumberSetting("range", "r", 3.0, 1.0, 6.0, 0.5);
+        ns.set(dev.blossom.client.gui.layout.NumberText.parse("4,3").getAsDouble());
+        check(ns.value() == 4.5, "a typed module value snaps to the step: " + ns.value());
+
+        // the 17 premium themes
+        List<AccentTheme> prem = dev.blossom.client.gui.theme.PremiumThemes.ALL;
+        check(prem.size() == 17, "17 themes from premium_themes.xlsx");
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        ids.add(BlossomTheme.THEME.id());
+        Properties en = new Properties(), ru = new Properties(), de = new Properties();
+        for (var e : Map.of("en", en, "ru", ru, "de", de).entrySet()) {
+            try (var in = GuiSelfTest.class.getResourceAsStream("/assets/blossom_render/lang/" + e.getKey() + ".properties")) {
+                e.getValue().load(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+            }
+        }
+        for (AccentTheme t : prem) {
+            check(ids.add(t.id()), t.id() + ": unique id");
+            AccentPalette p = t.palette();
+            double[] lum = new double[5];
+            int[] cols = p.asArray();
+            for (int i = 0; i < 5; i++) { lum[i] = Contrast.luminance(cols[i]); check(Color.a(cols[i]) == 255, t.id() + ": opaque color " + i); }
+            check(lum[0] < lum[1] && lum[1] < lum[2] && lum[2] < lum[3] && lum[3] < lum[4], t.id() + ": palette runs dark to light (Background .. Highlight)");
+            check(en.containsKey(t.nameKey()) && ru.containsKey(t.nameKey()) && de.containsKey(t.nameKey()), t.id() + ": name in en/ru/de");
+            // the menu stays readable with this theme in every Visual Theme
+            for (VisualTheme v : VisualTheme.values()) {
+                VisualSurface tinted = SurfaceTint.apply(v.surface(), p);
+                Theme th = new ResolvedTheme(tinted, p);
+                check(Contrast.ratio(Color.withAlpha(th.textPrimary(), 255), tinted.base()) >= 7.0, t.id() + " " + v + ": primary text readable (" + String.format(Locale.ROOT, "%.1f", Contrast.ratio(Color.withAlpha(th.textPrimary(), 255), tinted.base())) + ")");
+                check(Contrast.ratio(th.accentText(), tinted.base()) >= 3.9, t.id() + " " + v + ": accent text readable");
+            }
+        }
+        ThemeEngine eng = ThemeEngine.create(VisualTheme.DARK, "deep-sapphire", clock::get, new Appearance());
+        check(eng.accent().all().size() == 18 && eng.accent().all().get(0) == BlossomTheme.THEME, "Blossom + 17, Blossom first");
+        check(eng.accent().current().id().equals("deep-sapphire") && eng.accent().palette() == eng.accent().current().palette(), "saved accent theme is selected at startup without a fade");
+        check(ThemeEngine.create(VisualTheme.DARK, "no-such-theme", clock::get, new Appearance()).accent().current() == BlossomTheme.THEME, "unknown saved theme -> Blossom");
+
+        // appearance in named configs
+        Path dir = Files.createTempDirectory("blossom-s2");
+        GuiContext c = newContext(dir);
+        c.setPanelOpacity(0.55f); c.setCornerRadius(0.8f); c.setAnimationSpeed(1.5f);
+        check(c.createConfig("Look").ok(), "config with appearance created");
+        Properties stored = new Properties();
+        try (var r = Files.newBufferedReader(dir.resolve("blossom").resolve("configs").resolve("Look.properties"))) { stored.load(r); }
+        check("0.55".equals(stored.getProperty("panelOpacity")) && "0.8".equals(stored.getProperty("cornerRadius")), "config file holds panelOpacity and cornerRadius: " + stored.getProperty("panelOpacity") + " " + stored.getProperty("cornerRadius"));
+        c.setPanelOpacity(0.9f); c.setCornerRadius(1.7f); c.setAnimationSpeed(0.3f);
+        GuiContext.Outcome o = c.loadConfig("Look");
+        check(o.ok() && o.messageKey().equals("config.ok.loaded"), "load ok: " + o);
+        check(c.appearance().panelOpacity() == 0.55f && c.appearance().cornerRadius() == 0.8f, "loading restores panel opacity and corner radius");
+        check(c.appearance().animationSpeed() == 0.3f, "animation speed is not part of a config (left as it was)");
+        Files.writeString(dir.resolve("blossom").resolve("configs").resolve("Old.properties"), "format=1\n");
+        check(c.loadConfig("Old").ok() && c.appearance().panelOpacity() == 0.55f && c.appearance().cornerRadius() == 0.8f, "an older config without the keys leaves the values alone");
+        Files.writeString(dir.resolve("blossom").resolve("configs").resolve("Wild.properties"), "format=1\npanelOpacity=9\ncornerRadius=-3\n");
+        check(c.loadConfig("Wild").ok() && c.appearance().panelOpacity() == 1.0f && c.appearance().cornerRadius() == 0.0f, "out-of-range stored values are clamped");
+        Files.writeString(dir.resolve("blossom").resolve("configs").resolve("Junk.properties"), "format=1\npanelOpacity=abc\ncornerRadius=NaN\n");
+        GuiContext.Outcome junk = c.loadConfig("Junk");
+        check(junk.ok() && junk.messageKey().equals("config.ok.loaded_partial") && c.appearance().panelOpacity() == 1.0f, "garbage values are skipped and reported: " + junk);
+        ProfileData rt = ProfileCodec.decode(ProfileCodec.encode(new ProfileData("dark", "blossom", "en", 344, "combat", Map.of(), Map.of(), 0, 0.5f, 1.25f)));
+        check(rt.panelOpacity() == 0.5f && rt.cornerRadius() == 1.25f, "codec round trip of the appearance values");
+
+        // .uid
+        Path udir = Files.createTempDirectory("blossom-uid");
+        GuiContext u = newContext(udir);
+        check(u.uid() == GuiConfig.UID_UNSET, "UID is unset by default");
+        UidCommand.Result r = UidCommand.handle(".uid 123", u);
+        check(r.handled() && u.uid() == 123 && r.message().contains("123"), "'.uid 123' sets 123: " + r);
+        r = UidCommand.handle(".UID 4567", u);
+        check(r.handled() && u.uid() == 4567, "upper case works");
+        r = UidCommand.handle("  .uid   77  ", u);
+        check(r.handled() && u.uid() == 77, "surrounding spaces are fine");
+        r = UidCommand.handle(".uid", u);
+        check(r.handled() && r.message().contains("77") && u.uid() == 77, "'.uid' reports the current value: " + r.message());
+        for (String bad : new String[] {".uid abc", ".uid 12a", ".uid -5", ".uid 1234567890", ".uid 1 2", ".uid 1.5"}) {
+            int before = u.uid();
+            r = UidCommand.handle(bad, u);
+            check(r.handled() && u.uid() == before, "rejected, UID unchanged: " + bad);
+        }
+        for (String other : new String[] {"hello", "uid 5", ".uidx 5", "x .uid 5", "/uid 5", "", ".", ".ui 5"}) {
+            r = UidCommand.handle(other, u);
+            check(!r.handled(), "not a UID command: '" + other + "'");
+        }
+        check(!UidCommand.handle(null, u).handled(), "null is ignored");
+        r = UidCommand.handle(".uid 0", u);
+        check(u.uid() == 0 && r.handled(), "0 is a real value, distinct from unset");
+        u.setUid(4567);
+        GuiContext u2 = newContext(udir);
+        check(u2.uid() == 4567, "UID survives a restart: " + u2.uid());
+        check(!u2.setUid(-1) && !u2.setUid(1_000_000_000) && u2.uid() == 4567, "invalid UIDs are refused");
+        u2.setLanguage("ru");
+        check(UidCommand.handle(".uid 9", u2).message().contains("установлен"), "messages follow the language");
+    }
+
 }

@@ -35,7 +35,8 @@ public final class ThemeEngine {
 
     public static ThemeEngine create(VisualTheme initialVisual, String initialAccentId, LongSupplier clock, Appearance appearance) {
         AccentThemeManager a = new AccentThemeManager(BlossomTheme.THEME, clock, appearance);
-        a.set(initialAccentId);   // unknown id keeps the default
+        for (AccentTheme t : PremiumThemes.ALL) a.register(t);   // Blossom stays first and is the default
+        a.setInstant(initialAccentId);   // the saved choice, without a fade from Blossom; an unknown id keeps the default
         VisualThemeManager v = new VisualThemeManager(initialVisual == null ? VisualTheme.DARK : initialVisual, clock, appearance);
         return new ThemeEngine(v, a, appearance);
     }

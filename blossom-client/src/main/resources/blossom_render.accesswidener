@@ -1,2 +1,4 @@
 accessWidener v2 named
 accessible field net/minecraft/client/gui/DrawContext state Lnet/minecraft/client/gui/render/state/GuiRenderState;
+# 1.21.11: RenderLayer.of(String, RenderSetup) is package-private (yarn 1.21.11+build.4..6). Used by WorldLayers.
+accessible method net/minecraft/client/render/RenderLayer of (Ljava/lang/String;Lnet/minecraft/client/render/RenderSetup;)Lnet/minecraft/client/render/RenderLayer;

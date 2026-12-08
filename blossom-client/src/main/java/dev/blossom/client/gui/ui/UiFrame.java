@@ -2,13 +2,14 @@ package dev.blossom.client.gui.ui;
 
 import dev.blossom.client.gui.i18n.Localization;
 import dev.blossom.client.gui.layout.Rect;
+import dev.blossom.client.gui.theme.Appearance;
 import dev.blossom.client.gui.theme.Theme;
 import dev.blossom.render.core.Easing;
 import dev.blossom.render.mc.RenderCore;
 
 /**
  * Per-frame context handed to components: canvas, the resolved theme, localization, mouse position and animations
- * (durations are divided by the theme's animation speed).
+ * (durations are divided by the theme's animation speed; speed 0 = instant).
  * Theme and localization are replaced every frame, so a change of either applies to the whole GUI at once.
  */
 public final class UiFrame {
@@ -57,5 +58,5 @@ public final class UiFrame {
     }
 
     /** Every UI animation goes through here, so the Animation Speed setting reaches all of them without touching the effects. */
-    private float scaled(float ms) { return ms / theme.animationSpeed(); }
+    private float scaled(float ms) { return Appearance.scaleMs(ms, theme.animationSpeed()); }
 }

@@ -33,7 +33,7 @@ public final class VisualThemeManager {
         long now = clock.getAsLong();
         this.from = surface(now);
         this.target = theme;
-        transition.restart(now, appearance == null ? TRANSITION_NANOS : Math.round(TRANSITION_NANOS / appearance.animationSpeed()));
+        transition.restart(now, appearance == null ? TRANSITION_NANOS : Appearance.scaleNanos(TRANSITION_NANOS, appearance.animationSpeed()));
         return true;
     }
 

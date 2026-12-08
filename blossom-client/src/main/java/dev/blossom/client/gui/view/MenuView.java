@@ -19,9 +19,11 @@ import org.lwjgl.glfw.GLFW;
 /**
  * Root of the menu: paints the window chrome through {@link Panels} (so every Visual Theme styles it), and owns
  * the logo, sidebar, header (search field or page title), player card and content host.
+ * Opening fades and slides the window in; {@link #beginClose()} plays the same animation backwards (faster) and
+ * {@link #closeFinished()} tells the screen when it may really close. While closing, all input is swallowed.
  */
 public final class MenuView extends UiComponent {
-    private static final float OPEN_MS = 220f, OPEN_SLIDE = 10f;
+    // Open/close timing and slide come from MenuAnimation (SMOOTH = 220 ms open, 170 ms close, 10 units slide).
 
     private final GuiContext ctx;
     private final TabRegistry tabs;
@@ -36,12 +38,14 @@ public final class MenuView extends UiComponent {
     private float laidOutU;
     private Rect titleRect = Rect.EMPTY;
     private String selected = "";
+    private boolean closing;
+    private float openValue;
 
     public MenuView(GuiContext ctx, TabRegistry tabs, PageRegistry pages) {
         this.ctx = ctx;
         this.tabs = tabs;
         this.search = new SearchField(ctx.search());
-        this.profile = new ProfileView(ctx.player());
+        this.profile = new ProfileView(ctx.player(), ctx::uid);
         this.content = new ContentView(pages);
         this.sidebar = new SidebarView(tabs, this::select);
         ctx.search().clear();
@@ -51,6 +55,19 @@ public final class MenuView extends UiComponent {
     }
 
     public String selectedTab() { return selected; }
+
+    /** Starts the close animation (idempotent). Pending text edits are applied first. */
+    public void beginClose() {
+        if (closing) return;
+        content.blur();
+        search.blur();
+        closing = true;
+    }
+
+    public boolean closing() { return closing; }
+
+    /** True once the window has faded out completely after {@link #beginClose()}. */
+    public boolean closeFinished() { return closing && openValue <= 0.002f; }
 
     /** The header search (tests/diagnostics). */
     public SearchField searchField() { return search; }
@@ -84,11 +101,15 @@ public final class MenuView extends UiComponent {
         UiCanvas c = f.canvas();
         Theme t = f.theme();
 
-        float open = f.animFrom(this, "open", 0f, 1f, OPEN_MS, Easing.CUBIC_OUT);
+        MenuAnimation.Style anim = MenuAnimation.style();   // set by Visuals > Animations; SMOOTH = original look
+        float animSpeed = MenuAnimation.speed();
+        float open = closing ? f.animFrom(this, "open", 0f, 0f, anim.closeMs() / animSpeed, Easing.QUAD_IN)
+                             : f.animFrom(this, "open", 0f, 1f, anim.openMs() / animSpeed, anim.easing());
+        openValue = open;
         c.beginFrame(open);
 
         float uNow = MenuLayout.compute(screenW, screenH, 0f).u();
-        MenuLayout l = MenuLayout.compute(screenW, screenH, (1f - open) * OPEN_SLIDE);
+        MenuLayout l = MenuLayout.compute(screenW, screenH, (1f - open) * anim.slide());
         if (laidOutWindow == null || !laidOutWindow.equals(l.window()) || laidOutU != uNow) {
             laidOutWindow = l.window();
             laidOutU = uNow;
@@ -133,6 +154,7 @@ public final class MenuView extends UiComponent {
     // ---- input: the search field sees clicks first so it can drop focus when the user clicks elsewhere ----
     @Override
     public boolean mouseClicked(double x, double y, int button) {
+        if (closing) return true;
         boolean searchVisible = content.showsSearch();
         if (searchVisible && search.mouseClicked(x, y, button)) {
             content.blur();
@@ -151,10 +173,11 @@ public final class MenuView extends UiComponent {
         return content.mouseReleased(x, y, b);
     }
 
-    @Override public boolean mouseScrolled(double x, double y, double h, double v) { return content.mouseScrolled(x, y, h, v); }
+    @Override public boolean mouseScrolled(double x, double y, double h, double v) { return closing || content.mouseScrolled(x, y, h, v); }
 
     @Override
     public boolean keyPressed(int key, int scancode, int mods) {
+        if (closing) return true;
         if (content.keyPressed(key, scancode, mods)) return true;   // key capture / config name field
         if (content.showsSearch()) {
             if (key == GLFW.GLFW_KEY_F && (mods & GLFW.GLFW_MOD_CONTROL) != 0) {
@@ -168,6 +191,7 @@ public final class MenuView extends UiComponent {
 
     @Override
     public boolean charTyped(int cp) {
+        if (closing) return true;
         if (content.charTyped(cp)) return true;
         return content.showsSearch() && search.charTyped(cp);
     }

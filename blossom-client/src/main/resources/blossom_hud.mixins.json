@@ -1,0 +1,11 @@
+{
+  "required": false,
+  "package": "dev.blossom.visuals.mixin.hud",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ClientPlayNetworkHandlerTimeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

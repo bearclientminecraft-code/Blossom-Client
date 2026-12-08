@@ -62,6 +62,18 @@ public final class BlossomPipelines {
     public static final RenderPipeline WORLD_QUADS_DEPTH = worldQuads("world_quads_depth", DepthTestFunction.LEQUAL_DEPTH_TEST);
     public static final RenderPipeline WORLD_QUADS_NO_DEPTH = worldQuads("world_quads_no_depth", DepthTestFunction.NO_DEPTH_TEST);
 
+    /**
+     * Visuals: animated world effects (Block Overlay fill/outline). Depth-tested, no depth write. Uses UI_FORMAT with
+     * repurposed fields, see dev.blossom.visuals.render.FxVertex.
+     */
+    public static final RenderPipeline WORLD_FX = fx("world_fx", "core/world_fx", DepthTestFunction.LEQUAL_DEPTH_TEST);
+
+    /**
+     * Visuals: shader sky (Ambience). The vertex shader pins the sky cube to the far plane, so with LEQUAL it only
+     * covers pixels where nothing has been drawn yet (the vanilla sky), never terrain.
+     */
+    public static final RenderPipeline SKY = fx("sky", "core/sky", DepthTestFunction.LEQUAL_DEPTH_TEST);
+
     /** Forces class initialization (and therefore registration). Idempotent. */
     public static void init() {}
 
@@ -98,6 +110,20 @@ public final class BlossomPipelines {
                 .withDepthWrite(false)
                 .withCull(false)
                 .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+                .build());
+    }
+
+    private static RenderPipeline fx(String name, String shader, DepthTestFunction depth) {
+        return (
+            guiBase()
+                .withLocation(id("pipeline/" + name))
+                .withVertexShader(id(shader))
+                .withFragmentShader(id(shader))
+                .withBlend(BlendFunction.TRANSLUCENT)
+                .withDepthTestFunction(depth)
+                .withDepthWrite(false)
+                .withCull(false)
+                .withVertexFormat(UI_FORMAT, VertexFormat.DrawMode.QUADS)
                 .build());
     }
 

@@ -3,12 +3,14 @@
   "id": "blossom_render",
   "version": "${version}",
   "name": "Blossom Render",
-  "description": "Blossom Client: rendering foundation (SDF 2D, typography, blur/glass) and the in-game GUI.",
+  "description": "Blossom Client: rendering foundation (SDF 2D, typography, blur/glass), the in-game GUI and the Visuals modules.",
   "environment": "client",
   "entrypoints": {
     "client": [
       "dev.blossom.render.mc.BlossomRender",
-      "dev.blossom.client.gui.BlossomGuiEntrypoint"
+      "dev.blossom.client.gui.BlossomGuiEntrypoint",
+      "dev.blossom.visuals.VisualsEntrypoint",
+      "dev.blossom.combat.CombatEntrypoint"
     ]
   },
   "accessWidener": "blossom_render.accesswidener",
@@ -17,5 +19,10 @@
     "minecraft": "~1.21.11",
     "java": ">=21",
     "fabric-api": "*"
-  }
+  },
+  "mixins": [
+    "blossom_visuals.mixins.json",
+    "blossom_combat.mixins.json",
+    { "config": "blossom_hud.mixins.json", "environment": "client" }
+  ]
 }

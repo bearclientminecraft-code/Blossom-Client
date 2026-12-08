@@ -37,5 +37,16 @@ r.end();
 ## Этап 2/3: поиск и логотип
 Круглая кнопка поиска, раскрывающаяся в поле, стили Dark/Light/Liquid Glass из Theme, исправленный логотип: `docs/PHASE2_SEARCH_LOGO.md`. Проверки: `gradle selfTest guiSelfTest` и `tools/headless-check` (запускаются и в GitHub Actions).
 
+## Этап 2: правки меню
+Скорость 0–2x с шагом 0,01, ввод числа, анимация закрытия, `.uid`, 17 тем: `docs/STAGE2_FIXES.md`.
+
 ## Этап 1: визуальные настройки
 Appearance в Settings (скорость анимаций, прозрачность панелей, скругление), меню в тёмном акценте темы, без значков в сайдбаре: `docs/STAGE1_APPEARANCE.md`.
+
+## Этап 3: вкладка Visuals
+Пять модулей: Ambience (время и шейдерное небо), Block Overlay, Custom Fog, Animations, Custom Hand. Описание, настройки и список непроверенных имён: `docs/STAGE3_VISUALS.md`. Проверка хуков в игре: `/blossomvisuals hooks`.
+
+## Combat
+Spear Swap, Auto Mace, Auto Stun Slam с ротацией GrimAC Snap / Snap Legit / Basic: Mace и Stun Slam срабатывают только на твой левый клик, сами не кликают. Soul Target Esp теперь модуль Target Esp (Mode: Soul) во вкладке Visuals. Проверка хука ротации в игре: `/blossomcombat hooks`. Математика проверяется `gradle combatSelfTest`.
+
+HUD (Watermark, Hot-keys, Notifications, Target HUD, Potion List) как модуль во вкладке Visuals: `docs/HUD.md`. Математика проверяется `gradle hudSelfTest`.

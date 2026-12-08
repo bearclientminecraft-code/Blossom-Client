@@ -15,7 +15,7 @@ public final class SidebarLayout {
     private SidebarLayout() {}
 
     public static final float TOP = 24f, LABEL_H = 8f, TAB_PITCH = 12f, TAB_H = 11f, PAD_X = 6.5f, GROUP_GAP = 3f;
-    public static final float PROFILE_H = 17f, PROFILE_MARGIN = 5f;
+    public static final float PROFILE_H = 22f, PROFILE_MARGIN = 5f;   // 22: room for name, Fabric version and UID
 
     public record Row(boolean label, String id, String nameKey, Rect rect) {}
 

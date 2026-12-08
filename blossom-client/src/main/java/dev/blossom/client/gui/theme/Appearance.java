@@ -4,13 +4,14 @@ package dev.blossom.client.gui.theme;
  * User-adjustable look of the interface that is independent from both Visual and Accent Theme: animation speed,
  * panel opacity and corner roundness. One instance lives in {@code GuiConfig} (persisted) and is read by
  * {@link ThemeEngine} every frame, so a change applies at once to every Visual Theme.
- * Values are clamped and snapped to their step, NaN/Infinity are rejected. Client thread only.
+ * Values are clamped and snapped to their step (0.01 everywhere: 1.32x, 67 %, 85 %), NaN/Infinity are rejected.
+ * Animation speed 0 means "no animations": every duration becomes 0 (see {@link #scaleMs}). Client thread only.
  */
 public final class Appearance {
-    public static final float SPEED_MIN = 0.5f, SPEED_MAX = 2.0f, SPEED_STEP = 0.1f, SPEED_DEFAULT = 1.0f;
-    public static final float OPACITY_MIN = 0.40f, OPACITY_MAX = 1.0f, OPACITY_STEP = 0.05f, OPACITY_DEFAULT = 1.0f;
+    public static final float SPEED_MIN = 0.0f, SPEED_MAX = 2.0f, SPEED_STEP = 0.01f, SPEED_DEFAULT = 1.0f;
+    public static final float OPACITY_MIN = 0.40f, OPACITY_MAX = 1.0f, OPACITY_STEP = 0.01f, OPACITY_DEFAULT = 1.0f;
     /** 1.0 = the radii of the previous version; the default is a little rounder. */
-    public static final float CORNER_MIN = 0.0f, CORNER_MAX = 2.0f, CORNER_STEP = 0.05f, CORNER_DEFAULT = 1.3f;
+    public static final float CORNER_MIN = 0.0f, CORNER_MAX = 2.0f, CORNER_STEP = 0.01f, CORNER_DEFAULT = 1.3f;
 
     private float animationSpeed = SPEED_DEFAULT;
     private float panelOpacity = OPACITY_DEFAULT;
@@ -54,6 +55,16 @@ public final class Appearance {
         float snapped = min + Math.round((c - min) / step) * step;
         snapped = Math.round(snapped * 1000f) / 1000f;   // no float noise such as 0.70000005 in the file or the UI
         return Math.max(min, Math.min(max, snapped));
+    }
+
+    /** Duration after the animation speed: ms / speed; speed 0 (or a non-finite value) switches the animation off, i.e. 0 ms. */
+    public static float scaleMs(float ms, float speed) {
+        return speed > 0f && Float.isFinite(speed) ? ms / speed : 0f;
+    }
+
+    /** Same as {@link #scaleMs} for nanoseconds (theme transitions). */
+    public static long scaleNanos(long nanos, float speed) {
+        return speed > 0f && Float.isFinite(speed) ? Math.round(nanos / (double) speed) : 0L;
     }
 
     /** Parses a stored value; null/garbage gives the fallback. */

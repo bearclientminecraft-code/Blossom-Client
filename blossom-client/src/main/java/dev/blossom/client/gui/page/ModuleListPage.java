@@ -18,10 +18,12 @@ import dev.blossom.client.gui.ui.ScrollArea;
 import dev.blossom.client.gui.ui.TabPage;
 import dev.blossom.client.gui.ui.UiCanvas;
 import dev.blossom.client.gui.ui.UiFrame;
+import dev.blossom.client.gui.ui.ValueEditor;
 import dev.blossom.render.core.Color;
 import dev.blossom.render.core.CornerRadii;
 import dev.blossom.render.core.Easing;
 import dev.blossom.render.mc.text.FontStyle;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -32,14 +34,15 @@ import java.util.Map;
  * One category of modules: one module per row, each row the full width of the area. Left click toggles the
  * module, right click expands/collapses its settings (only modules that really have settings can expand).
  * While a search query is active the page shows the matches from ALL categories instead.
+ * Arrow Up/Down scroll the list; clicking the number of a slider setting lets you type its value.
  */
 public final class ModuleListPage extends TabPage {
     private static final float NAME_SIZE = 6.4f, DESC_SIZE = 4.9f, LABEL_SIZE = 5.4f, CHIP_SIZE = 4.6f;
-    private static final float TOGGLE_W = 15f, TOGGLE_H = 8f, GUTTER = 5f, SCROLL_STEP = 14f;
+    private static final float TOGGLE_W = 15f, TOGGLE_H = 8f, GUTTER = 5f, SCROLL_STEP = 14f, ARROW_STEP = 18f;
 
     private static final class RowState { boolean expanded; }
     private record Row(Rect header, ModuleDescriptor module, RowState state) {}
-    private record SettingHit(Rect rect, Rect track, Setting<?> setting) {}
+    private record SettingHit(Rect rect, Rect track, Rect value, Setting<?> setting) {}
 
     private final GuiContext ctx;
     private final ModuleCategory category;
@@ -47,6 +50,7 @@ public final class ModuleListPage extends TabPage {
     private final Map<ModuleDescriptor, RowState> states = new IdentityHashMap<>();
     private final List<Row> rows = new ArrayList<>();
     private final List<SettingHit> hits = new ArrayList<>();
+    private final ValueEditor editor = new ValueEditor();
     private NumberSetting dragging;
     private Rect dragTrack;
     private String cachedQuery;
@@ -60,7 +64,9 @@ public final class ModuleListPage extends TabPage {
 
     @Override public boolean showsSearch() { return true; }
 
-    @Override public void blur() { dragging = null; }
+    @Override public boolean capturesKeys() { return editor.active(); }
+
+    @Override public void blur() { dragging = null; editor.commit(); }
 
     private RowState state(ModuleDescriptor m) { return states.computeIfAbsent(m, k -> new RowState()); }
 
@@ -208,15 +214,28 @@ public final class ModuleListPage extends TabPage {
             Rect tg = new Rect(row.right() - 11f * u, row.centerY() - 3f * u, 11f * u, 6f * u);
             c.textMid(c.fit(label, size, FontStyle.REGULAR, tg.x() - row.x() - 4f * u), row.x(), row.centerY(), size, labelColor, FontStyle.REGULAR);
             Panels.toggle(c, t, tg, f.anim(b, "on", b.value(), 160f, Easing.CUBIC_OUT));
-            if (interactive) hits.add(new SettingHit(row, null, s));
+            if (interactive) hits.add(new SettingHit(row, null, null, s));
         } else if (s instanceof NumberSetting n) {
             String value = n.display();
             float vw = c.width(value, size, FontStyle.BOLD);
-            c.textMid(c.fit(label, size, FontStyle.REGULAR, row.w() - vw - 6f * u), row.x(), row.y() + 4.5f * u, size, labelColor, FontStyle.REGULAR);
-            c.textMid(value, row.right() - vw, row.y() + 4.5f * u, size, t.accentText(), FontStyle.BOLD);
+            float vwMin = Math.max(vw, 12f * u);
+            Rect valueRect = new Rect(row.right() - vwMin - 3f * u, row.y(), vwMin + 3f * u, 8.6f * u);
+            if (editor.isEditing(n)) {
+                float fw = Math.max(26f * u, vw + 12f * u);
+                Rect box = new Rect(row.right() - fw, row.y() + 0.2f * u, fw, 8f * u);
+                c.textMid(c.fit(label, size, FontStyle.REGULAR, row.w() - fw - 6f * u), row.x(), row.y() + 4.5f * u, size, labelColor, FontStyle.REGULAR);
+                editor.place(box, u);
+                editor.render(f);
+                valueRect = box;
+            } else {
+                c.textMid(c.fit(label, size, FontStyle.REGULAR, row.w() - vw - 6f * u), row.x(), row.y() + 4.5f * u, size, labelColor, FontStyle.REGULAR);
+                float vk = f.anim(n, "value.hover", interactive && f.hovered(valueRect) && bounds.contains(f.mouseX(), f.mouseY()), 120f, Easing.CUBIC_OUT);
+                c.textMid(value, row.right() - vw, row.y() + 4.5f * u, size, Color.lerp(t.accentText(), t.textPrimary(), vk * 0.5f), FontStyle.BOLD);
+            }
             Rect track = new Rect(row.x() + 2.5f * u, row.y() + 12.2f * u, row.w() - 5f * u, 2.4f * u);
-            Panels.slider(c, t, track, n.fraction(), Math.max(hk, dragging == n ? 1f : 0f));
-            if (interactive) hits.add(new SettingHit(row, track, s));
+            float thumb = f.anim(n, "frac", Math.max(0f, Math.min(1f, n.fraction())), 70f, Easing.CUBIC_OUT);   // the knob glides to the snapped value
+            Panels.slider(c, t, track, thumb, Math.max(hk, dragging == n ? 1f : 0f));
+            if (interactive) hits.add(new SettingHit(row, track, valueRect, s));
         } else if (s instanceof ModeSetting m) {
             String value = f.trOr(m.selected().labelKey());
             float maxPill = row.w() * 0.55f;
@@ -226,7 +245,7 @@ public final class ModuleListPage extends TabPage {
             c.textMid(c.fit(label, size, FontStyle.REGULAR, pill.x() - row.x() - 4f * u), row.x(), row.centerY(), size, labelColor, FontStyle.REGULAR);
             c.fill(pill, CornerRadii.of(pill.h() / 2f), Color.lerp(t.accentSoft(), t.selection(), hk * 0.6f));
             c.textCentered(shown, pill, size, t.accentText(), FontStyle.BOLD);
-            if (interactive) hits.add(new SettingHit(row, null, s));
+            if (interactive) hits.add(new SettingHit(row, null, null, s));
         }
     }
 
@@ -240,6 +259,7 @@ public final class ModuleListPage extends TabPage {
 
     @Override
     public boolean mouseClicked(double x, double y, int button) {
+        if (editor.mouseClicked(x, y, button)) return true;   // a click outside the field has applied the edit and falls through
         if (!bounds.contains(x, y)) return false;
         for (SettingHit h : hits) {
             if (!h.rect().contains(x, y)) continue;
@@ -251,6 +271,15 @@ public final class ModuleListPage extends TabPage {
                 return true;
             }
             if (s instanceof NumberSetting n) {
+                if (button == 0 && h.value().contains(x, y)) {
+                    dragging = null;
+                    editor.open(n, n.display(), v -> {
+                        double before = n.value();
+                        n.set(v);
+                        if (n.value() != before) ctx.modulesChanged();
+                    });
+                    return true;
+                }
                 if (button != 0 || y < h.rect().y() + 7f * u) return false;
                 dragging = n;
                 dragTrack = h.track();
@@ -292,4 +321,16 @@ public final class ModuleListPage extends TabPage {
         scroll.scrollBy((float) (-vertical) * SCROLL_STEP * u);
         return true;
     }
+
+    @Override
+    public boolean keyPressed(int key, int scancode, int modifiers) {
+        if (editor.active()) return editor.keyPressed(key, scancode, modifiers);
+        if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
+            scroll.scrollBy((key == GLFW.GLFW_KEY_DOWN ? 1f : -1f) * ARROW_STEP * u);   // key repeat keeps it going while held
+            return true;
+        }
+        return false;
+    }
+
+    @Override public boolean charTyped(int codePoint) { return editor.charTyped(codePoint); }
 }

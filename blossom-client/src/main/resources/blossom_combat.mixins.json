@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "dev.blossom.combat.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ClientPlayerEntityRotationMixin",
+    "MinecraftAttackInvoker",
+    "MinecraftClientAttackMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "refmap": "blossom_render.refmap.json"
+}

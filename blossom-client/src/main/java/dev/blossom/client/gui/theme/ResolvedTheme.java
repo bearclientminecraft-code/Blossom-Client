@@ -32,7 +32,7 @@ public final class ResolvedTheme implements Theme {
         this.fieldFill = Color.mulAlpha(s.fieldFill(), kc);
         this.sunken = Color.mulAlpha(s.sunken(), kc);
         this.cornerScale = Math.max(0f, cornerScale);
-        this.speed = animationSpeed > 0f ? animationSpeed : 1f;
+        this.speed = Float.isFinite(animationSpeed) && animationSpeed >= 0f ? animationSpeed : 1f;   // 0 = animations off
         this.accentText = Contrast.ensure(p.accent(), s.base(), 4.5);
         this.highlightStrong = Contrast.ensure(p.highlight(), s.base(), 3.0);
         this.onAccent = Contrast.onColor(p.accent());

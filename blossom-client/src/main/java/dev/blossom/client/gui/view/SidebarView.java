@@ -19,7 +19,7 @@ import java.util.function.Consumer;
 
 /**
  * Vertical navigation: group labels and plain text tab rows (no decorative marks in front of the names). The selected
- * tab gets a pill that glides to the new row, an accent border and an accent edge mark; hover fades in smoothly.
+ * tab gets a pill that glides to the new row and an accent border (no edge mark); hover fades in smoothly.
  */
 public final class SidebarView extends UiComponent {
     private static final float LABEL_SIZE = 4.4f, TAB_SIZE = 6f, PILL_RADIUS = 4f, TEXT_INSET = 5.5f;
@@ -55,7 +55,6 @@ public final class SidebarView extends UiComponent {
             CornerRadii rad = CornerRadii.of(pillRadius);
             c.fill(pill, rad, t.selection());
             c.border(pill, rad, c.hairline(), t.selectionBorder());
-            c.fill(pill.x() + 0.8f * u, pill.centerY() - 2.6f * u, 1.1f * u, 5.2f * u, CornerRadii.of(0.55f * u), t.accent());
             break;
         }
 

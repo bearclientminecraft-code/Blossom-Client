@@ -16,6 +16,7 @@ import dev.blossom.client.gui.ui.ScrollArea;
 import dev.blossom.client.gui.ui.TabPage;
 import dev.blossom.client.gui.ui.UiCanvas;
 import dev.blossom.client.gui.ui.UiFrame;
+import dev.blossom.client.gui.ui.ValueEditor;
 import dev.blossom.render.core.Color;
 import dev.blossom.render.core.CornerRadii;
 import dev.blossom.render.core.Easing;
@@ -26,30 +27,32 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Settings: Open Menu key bind, Visual Theme (global style), Appearance (animation speed, panel opacity, corner
- * radius) and Language. Every change is applied at once and persisted by {@link GuiContext}.
+ * Settings: Open Menu key bind, Visual Theme (global style), Appearance (animation speed 0..2x, panel opacity,
+ * corner radius) and Language. Every change is applied at once and persisted by {@link GuiContext}. The Appearance
+ * sliders move in steps of 0.01 (1.32x, 67 %); clicking the number lets you type a value (Enter applies, Esc cancels).
  */
 public final class SettingsPage extends TabPage {
     private static final float TITLE = 6.4f, DESC = 4.9f, GAP = 5f, PAD = 8f, GUTTER = 5f, SCROLL_STEP = 14f;
-    private static final float BIND_H = 22f, VISUAL_H = 54f, APPEARANCE_H = 60f, LANG_H = 36f;
-    private static final float SLIDER_TOP = 21f, SLIDER_ROW_H = 12.5f, LABEL = 5.4f;
+    private static final float BIND_H = 22f, VISUAL_H = 54f, APPEARANCE_H = 61f, LANG_H = 36f;
+    private static final float SLIDER_TOP = 20.5f, SLIDER_ROW_H = 13f, LABEL = 5.4f;
 
     private record Hit(Rect rect, Runnable action) {}
 
     /** One row of the Appearance card in display units (x, %); the setters of {@link GuiContext} clamp and snap to the step. */
     private interface FloatGet { float get(); }
     private interface FloatSet { void set(float v); }
-    private record Slider(String nameKey, float min, float max, FloatGet get, FloatSet set, String format) {
+    private record Slider(String nameKey, float min, float max, FloatGet get, FloatSet set, String format, String editFormat) {
         String text(float v) { return String.format(Locale.ROOT, format, v); }
         float fraction() { return (get.get() - min) / (max - min); }
     }
-    private record SliderHit(Rect row, Rect track, Slider slider) {}
+    private record SliderHit(Rect row, Rect track, Rect value, Slider slider) {}
 
     private final GuiContext ctx;
     private final List<Hit> hits = new ArrayList<>();
     private final List<SliderHit> sliderHits = new ArrayList<>();
     private final List<Slider> sliders;
     private final ScrollArea scroll = new ScrollArea();
+    private final ValueEditor editor = new ValueEditor();
     private Rect bindButton = Rect.EMPTY;
     private boolean waitingKey;
     private Slider dragging;
@@ -59,15 +62,15 @@ public final class SettingsPage extends TabPage {
         this.ctx = ctx;
         this.sliders = List.of(
             new Slider("settings.anim_speed", Appearance.SPEED_MIN, Appearance.SPEED_MAX,
-                () -> ctx.appearance().animationSpeed(), ctx::setAnimationSpeed, "%.1fx"),
+                () -> ctx.appearance().animationSpeed(), ctx::setAnimationSpeed, "%.2fx", "%.2f"),
             new Slider("settings.panel_opacity", Appearance.OPACITY_MIN * 100f, Appearance.OPACITY_MAX * 100f,
-                () -> ctx.appearance().panelOpacity() * 100f, v -> ctx.setPanelOpacity(v / 100f), "%.0f%%"),
+                () -> ctx.appearance().panelOpacity() * 100f, v -> ctx.setPanelOpacity(v / 100f), "%.0f%%", "%.0f"),
             new Slider("settings.corner_radius", Appearance.CORNER_MIN * 100f, Appearance.CORNER_MAX * 100f,
-                () -> ctx.appearance().cornerRadius() * 100f, v -> ctx.setCornerRadius(v / 100f), "%.0f%%"));
+                () -> ctx.appearance().cornerRadius() * 100f, v -> ctx.setCornerRadius(v / 100f), "%.0f%%", "%.0f"));
     }
 
-    @Override public boolean capturesKeys() { return waitingKey; }
-    @Override public void blur() { waitingKey = false; dragging = null; }
+    @Override public boolean capturesKeys() { return waitingKey || editor.active(); }
+    @Override public void blur() { waitingKey = false; dragging = null; editor.commit(); }
 
     @Override
     public void render(UiFrame f) {
@@ -221,11 +224,23 @@ public final class SettingsPage extends TabPage {
             String shown = s.text(value);
             float vw = c.width(shown, size, FontStyle.BOLD);
             int labelColor = Color.lerp(t.textSecondary(), t.textPrimary(), hk);
-            c.textMid(c.fit(f.tr(s.nameKey()), size, FontStyle.REGULAR, row.w() - vw - 6f * u), row.x(), row.y() + 3.6f * u, size, labelColor, FontStyle.REGULAR);
-            c.textMid(shown, row.right() - vw, row.y() + 3.6f * u, size, t.accentText(), FontStyle.BOLD);
-            Rect track = new Rect(row.x() + 2.5f * u, row.y() + 8.6f * u, row.w() - 5f * u, 2.4f * u);
-            Panels.slider(c, t, track, s.fraction(), hk);
-            sliderHits.add(new SliderHit(row, track, s));
+            Rect valueRect = new Rect(row.right() - Math.max(vw, 14f * u) - 3f * u, row.y(), Math.max(vw, 14f * u) + 3f * u, 7.4f * u);
+            if (editor.isEditing(s)) {
+                float fw = Math.max(26f * u, vw + 12f * u);
+                Rect box = new Rect(row.right() - fw, row.y() - 0.1f * u, fw, 7.2f * u);
+                c.textMid(c.fit(f.tr(s.nameKey()), size, FontStyle.REGULAR, row.w() - fw - 6f * u), row.x(), row.y() + 3.6f * u, size, labelColor, FontStyle.REGULAR);
+                editor.place(box, u);
+                editor.render(f);
+                valueRect = box;
+            } else {
+                c.textMid(c.fit(f.tr(s.nameKey()), size, FontStyle.REGULAR, row.w() - vw - 6f * u), row.x(), row.y() + 3.6f * u, size, labelColor, FontStyle.REGULAR);
+                float vk = f.anim(s, "value.hover", visible && f.hovered(valueRect), 120f, Easing.CUBIC_OUT);
+                c.textMid(shown, row.right() - vw, row.y() + 3.6f * u, size, Color.lerp(t.accentText(), t.textPrimary(), vk * 0.5f), FontStyle.BOLD);
+            }
+            Rect track = new Rect(row.x() + 2.5f * u, row.y() + 9.4f * u, row.w() - 5f * u, 2.4f * u);
+            float thumb = f.anim(s, "frac", Math.max(0f, Math.min(1f, s.fraction())), 70f, Easing.CUBIC_OUT);   // the knob glides to the snapped value
+            Panels.slider(c, t, track, thumb, hk);
+            sliderHits.add(new SliderHit(row, track, valueRect, s));
             y += SLIDER_ROW_H * u;
         }
     }
@@ -266,9 +281,17 @@ public final class SettingsPage extends TabPage {
     // ---- input ----
     @Override
     public boolean mouseClicked(double x, double y, int button) {
+        if (editor.mouseClicked(x, y, button)) return true;   // a click outside the field has applied the edit and falls through
         boolean wasWaiting = waitingKey;
         if (button == 0 && bounds.contains(x, y)) {
             for (SliderHit h : sliderHits) {
+                if (h.value().contains(x, y)) {
+                    Slider sl = h.slider();
+                    dragging = null;
+                    waitingKey = false;
+                    editor.open(sl, String.format(Locale.ROOT, sl.editFormat(), sl.get.get()), v -> sl.set.set((float) v));
+                    return true;
+                }
                 if (h.row().contains(x, y)) {
                     dragging = h.slider();
                     dragTrack = h.track();
@@ -306,6 +329,7 @@ public final class SettingsPage extends TabPage {
 
     @Override
     public boolean keyPressed(int key, int scancode, int modifiers) {
+        if (editor.active()) return editor.keyPressed(key, scancode, modifiers);
         if (!waitingKey) return false;
         if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
             waitingKey = false;
@@ -315,4 +339,6 @@ public final class SettingsPage extends TabPage {
         }
         return true;   // everything is swallowed while waiting
     }
+
+    @Override public boolean charTyped(int codePoint) { return editor.charTyped(codePoint); }
 }

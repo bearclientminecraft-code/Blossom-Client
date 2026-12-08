@@ -18,11 +18,19 @@ dependencies {
 
 loom {
     accessWidenerPath = file("src/main/resources/blossom_render.accesswidener")
+    // Same name as "refmap" in blossom_visuals.mixins.json.
+    mixin {
+        defaultRefmapName = "blossom_render.refmap.json"
+    }
 }
 
 processResources {
     inputs.property "version", project.version
     filesMatching("fabric.mod.json") { expand "version": project.version }
+}
+
+tasks.withType(Test).configureEach {
+    failOnNoDiscoveredTests = false
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -36,11 +44,6 @@ java {
     targetCompatibility = JavaVersion.VERSION_21
 }
 
-// The checks are main()-based self tests (selfTest / guiSelfTest), not JUnit tests.
-tasks.withType(Test).configureEach {
-    failOnNoDiscoveredTests = false
-}
-
 // Dependency-free checks for the pure core package (no Minecraft needed).
 tasks.register('selfTest', JavaExec) {
     group = 'verification'
@@ -52,4 +55,16 @@ tasks.register('guiSelfTest', JavaExec) {
     group = 'verification'
     classpath = sourceSets.main.output + sourceSets.test.output
     mainClass = 'dev.blossom.client.gui.GuiSelfTest'
+}
+
+tasks.register('combatSelfTest', JavaExec) {
+    group = 'verification'
+    classpath = sourceSets.main.output + sourceSets.test.output
+    mainClass = 'dev.blossom.combat.CombatMathSelfTest'
+}
+
+tasks.register('hudSelfTest', JavaExec) {
+    group = 'verification'
+    classpath = sourceSets.main.output + sourceSets.test.output
+    mainClass = 'dev.blossom.visuals.hud.HudSelfTest'
 }

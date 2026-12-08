@@ -51,7 +51,20 @@ public final class AccentThemeManager {
         long now = clock.getAsLong();
         this.from = palette(now);
         this.target = t;
-        transition.restart(now, appearance == null ? TRANSITION_NANOS : Math.round(TRANSITION_NANOS / appearance.animationSpeed()));
+        transition.restart(now, appearance == null ? TRANSITION_NANOS : Appearance.scaleNanos(TRANSITION_NANOS, appearance.animationSpeed()));
+        return true;
+    }
+
+    /**
+     * Selects a theme without a transition (restoring the saved choice at startup, so the menu does not fade from the
+     * default palette on the first open). @return true when the selection changed; unknown ids are ignored.
+     */
+    public boolean setInstant(String id) {
+        AccentTheme t = find(id);
+        if (t == null || t == target) return false;
+        this.target = t;
+        this.from = t.palette();
+        transition.restart(clock.getAsLong(), 0L);
         return true;
     }
 

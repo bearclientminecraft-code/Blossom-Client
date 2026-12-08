@@ -152,6 +152,16 @@ public final class GuiContext {
         lastConfigChangeMillis = millis.getAsLong();
     }
 
+    // ---- UID (shown in the player card; set with the .uid chat command) ----
+    /** @return the UID or {@link GuiConfig#UID_UNSET} */
+    public int uid() { return config.uid(); }
+
+    public boolean setUid(int uid) {
+        if (!config.setUid(uid)) return false;
+        saveConfig();
+        return true;
+    }
+
     public void setLastTab(String id) {
         if (id.equals(config.lastTab())) return;
         config.setLastTab(id);
@@ -252,11 +262,12 @@ public final class GuiContext {
     // ---- named configs ----
     public List<ProfileStore.Entry> listConfigs() { return profiles.list(); }
 
-    /** Everything a config stores, from the live state. */
+    /** Everything a config stores, from the live state (themes, language, menu key, tab, panel opacity, corner radius, modules). */
     public ProfileData capture() {
         ProfileData m = captureModules();
         return new ProfileData(themes.visual().current().id(), themes.accent().current().id(), lang.code(),
-            config.menuKey(), config.lastTab(), m.enabled(), m.settings(), 0);
+            config.menuKey(), config.lastTab(), m.enabled(), m.settings(), 0,
+            config.appearance().panelOpacity(), config.appearance().cornerRadius());
     }
 
     public Outcome createConfig(String rawName) {
@@ -306,6 +317,8 @@ public final class GuiContext {
             if (!setMenuKey(d.menuKey())) skipped++;
         }
         if (d.lastTab() != null) setLastTab(d.lastTab());
+        if (d.panelOpacity() != null) setPanelOpacity(d.panelOpacity());   // clamped to 40..100 % and snapped by Appearance
+        if (d.cornerRadius() != null) setCornerRadius(d.cornerRadius());   // clamped to 0..200 %
         for (ModuleDescriptor m : modules.all()) skipped += applyModuleState(m, d.enabled(), d.settings());
         modulesChanged();
         flush();
