@@ -67,7 +67,7 @@ public final class HotkeysElement extends HudElement {
     public void draw(HudPainter p, HudFrame f) {
         var c = p.colors();
         p.panel(0, 0, w, h, 7f);
-        p.icon("hotkeys", PAD, (HEAD_H - ICON) / 2f, ICON, c.text());
+        p.vicon("keys", PAD, (HEAD_H - ICON) / 2f, ICON, c.accent());
         p.fill(PAD + ICON + 4f, 4f, 1f, HEAD_H - 8f, 0f, c.track());
         p.text(HudText.tr("Горячие клавиши", "Hot-keys"), PAD + ICON + 9f, (HEAD_H - FONT) / 2f, FONT, c.text());
         if (rows.isEmpty()) return;
@@ -76,7 +76,7 @@ public final class HotkeysElement extends HudElement {
         for (Row r : rows.values()) {
             float v = r.a.get();
             p.alpha(v);
-            p.icon("tablet", PAD, y + (ROW_H - ICON) / 2f, ICON, c.sub());
+            p.vicon("module", PAD, y + (ROW_H - ICON) / 2f, ICON, c.accent());
             p.text(r.name, PAD + ICON + 5f, y + (ROW_H - FONT) / 2f, FONT, c.text());
             p.textRight(r.key, w - PAD, y + (ROW_H - FONT) / 2f, FONT, c.sub());
             y += ROW_H * v;

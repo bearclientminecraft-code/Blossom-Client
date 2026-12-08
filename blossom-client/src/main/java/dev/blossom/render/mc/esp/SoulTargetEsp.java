@@ -1,34 +1,47 @@
-package dev.blossom.visuals.render;
+package dev.blossom.render.mc.esp;
 
+import dev.blossom.combat.math.RangeMath;
 import dev.blossom.render.core.Color;
 import dev.blossom.render.mc.RenderCore;
 import dev.blossom.render.mc.WorldRenderer;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.math.Vec3d;
 
+import java.util.function.IntSupplier;
+
 /**
- * Soul geometry and fade state. The caller supplies the visible living entity under the crosshair.
+ * Target ESP "Soul" (3 orbiting plasma crescents) for Minecraft 1.21.11 Fabric + blossom-render.
  */
-public final class SoulTargetRenderer {
+public final class SoulTargetEsp {
 
     // ---------- настройки модуля ----------
-    private final float speed = 4.2f;          // скорость вращения и вертикальной волны
-    private final float radius = 0.62f;        // радиус орбиты от центра цели (блоки)
-    private final float arcDegrees = 132f;     // длина дуги одной души
-    private final float thickness = 0.34f;     // толщина души в широкой части (блоки)
-    private final float wave = 0.28f;          // амплитуда вертикального колебания (блоки)
-    private final float upperY = 1.48f;        // базовая высота верхней души
-    private final float lowerY = 0.52f;        // базовая высота нижней души
-    private final float plasmaOpacity = 0.78f; // общая полупрозрачность плазмы (0..1)
-    private final float glowStrength = 1.0f;   // сила мягкого свечения по всей длине души
-    private final boolean tintOnHit = true;    // красить ли всю душу при ударе в цвет темы
-    private final float tintOpacity = 0.85f;   // прозрачность/сила Tint всей души при ударе (0..1)
-    private static final float FULL_VISIBILITY_DISTANCE = 5.0f;
-    public static final float MAX_DISTANCE = 6.0f;
-    private final int sparks = 7;
-    private final float sparkSize = 0.75f;
+    public float speed = 4.2f;          // скорость вращения и вертикальной волны
+    public float radius = 0.62f;        // радиус орбиты от центра цели (блоки)
+    public float arcDegrees = 132f;     // длина дуги одной души
+    public float thickness = 0.34f;     // толщина души в широкой части (блоки)
+    public float wave = 0.28f;          // амплитуда вертикального колебания (блоки)
+    public float upperY = 1.48f;        // базовая высота верхней души
+    public float lowerY = 0.52f;        // базовая высота нижней души
+    public float plasmaOpacity = 0.78f; // общая полупрозрачность плазмы (0..1)
+    public float glowStrength = 1.0f;   // сила мягкого свечения по всей длине души
+    public boolean themeBase = false;   // true: души постоянно цвета темы; false: белые (цвет темы только при Tint On Hit)
+    public boolean tintOnHit = true;    // красить ли всю душу при ударе в цвет темы
+    public float tintOpacity = 0.85f;   // прозрачность/сила Tint всей души при ударе (0..1)
+    public float range = 6.5f;          // максимальная дистанция отрисовки по горизонтали
+    public float verticalFull = 15f;    // разница по Y, до которой эффект виден полностью
+    public float verticalGone = 16f;    // с этой разницы по Y эффект не виден
+    public float fadeZone = 1.5f;       // плавное затухание у границы range
+    public int sparks = 7;              // мелкие плазменные частицы вокруг душ (0 = выкл)
+    public float sparkSize = 0.75f;     // размер частиц
+    public float holdSeconds = 4.0f;    // удержание цели после удара для autoTarget()
+
+    /** Цвет выбранной темы клиента (ARGB). */
+    public IntSupplier themeColor = () -> 0xFFFF3B5C;
 
     // ---------- внутренние константы и буферы ----------
     private static final int SOULS = 3;
@@ -76,6 +89,10 @@ public final class SoulTargetRenderer {
     private int lastHurtTime;
     private long tintStartNanos = -1L;
 
+    private Entity lastAttacked;
+    private long lastAttackNanos;
+
+    /** Забывает цель и состояние анимации (смена мира, выключение модуля, скрытый HUD). */
     public void reset() {
         current = null;
         presence = 0f;
@@ -85,10 +102,40 @@ public final class SoulTargetRenderer {
         clock = spin = vphase = 0.0;
     }
 
-    public void render(Entity target, ClientPlayerEntity player, float tickDelta, Vec3d camera, int accent) {
+    private boolean autoTargetRegistered;
+
+    public void registerAutoTarget() {
+        if (autoTargetRegistered) return;
+        autoTargetRegistered = true;
+        AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
+            if (world.isClient() && entity instanceof LivingEntity) {
+                lastAttacked = entity;
+                lastAttackNanos = System.nanoTime();
+            }
+            return ActionResult.PASS;
+        });
+    }
+
+    public Entity autoTarget() {
+        if (lastAttacked == null) {
+            return null;
+        }
+        double elapsedSec = (System.nanoTime() - lastAttackNanos) * 1e-9;
+        return elapsedSec <= holdSeconds ? lastAttacked : null;
+    }
+
+    public void render(Entity target, float tickDelta, Vec3d camera) {
         long now = System.nanoTime();
         float dt = lastNanos == 0L ? 0f : Math.min((now - lastNanos) * 1e-9f, 0.1f);
         lastNanos = now;
+
+        MinecraftClient client = MinecraftClient.getInstance();
+        ClientPlayerEntity player = client.player;
+        if (player == null) {
+            presence = 0f;
+            current = null;
+            return;
+        }
 
         Entity desired = (target != null && target.isAlive() && !target.isRemoved() && target != player)
                 ? target
@@ -123,8 +170,8 @@ public final class SoulTargetRenderer {
         double dx = lx - player.getX();
         double dy = ly - player.getY();
         double dz = lz - player.getZ();
-        float dist = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
-        float distFactor = 1f - smooth((dist - FULL_VISIBILITY_DISTANCE) / (MAX_DISTANCE - FULL_VISIBILITY_DISTANCE));
+        float distFactor = RangeMath.fade(Math.sqrt(dx * dx + dz * dz), range - fadeZone, range)
+                * RangeMath.fade(dy, verticalFull, verticalGone);
         float vis = presence * distFactor;
         if (vis <= 0.01f) {
             return;
@@ -148,10 +195,11 @@ public final class SoulTargetRenderer {
         }
 
         // При ударе красится ВСЯ душа (и ореол, и среднее тело, и ядро) согласно выставленному tintOpacity
-        int theme = 0xFF000000 | accent;
-        int outerTintColor = tint > 0.001f ? Color.lerp(WHITE, theme, tint) : WHITE;
-        int midTintColor = tint > 0.001f ? Color.lerp(WHITE, theme, tint * 0.92f) : WHITE;
-        int coreTintColor = tint > 0.001f ? Color.lerp(WHITE, theme, tint * 0.82f) : WHITE;
+        int theme = 0xFF000000 | themeColor.getAsInt();
+        int base = themeBase ? theme : WHITE;   // Color setting: the souls are white, or carry the theme color all the time
+        int outerTintColor = tint > 0.001f ? Color.lerp(base, theme, tint) : base;
+        int midTintColor = tint > 0.001f ? Color.lerp(base, theme, tint * 0.92f) : base;
+        int coreTintColor = tint > 0.001f ? Color.lerp(base, theme, tint * 0.82f) : base;
 
         float scale = 0.80f + 0.20f * vis;
         double orbitRadius = radius * Math.max(1.0, lw / 0.6) * scale;

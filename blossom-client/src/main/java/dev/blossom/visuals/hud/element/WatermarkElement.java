@@ -11,17 +11,18 @@ import net.minecraft.client.network.PlayerListEntry;
 import java.util.List;
 import java.util.Locale;
 
-/** Top-center watermark: name, logo, FPS, ping on row 1; TPS and blocks per second on row 2. */
+/** Top-center rounded watermark (reference layout): user, logo, FPS, ping on row 1; TPS and BPS on row 2. */
 public final class WatermarkElement extends HudElement {
-    private static final float FONT = 8f, ICON = 9f, GAP_IT = 4f, GAP = 10f, PAD_X = 9f, PAD_Y = 6f, ROW_H = 11f, ROW_GAP = 3f;
-
-    // Sheet order (row 1): user, logo, chip, cloud+gauge, signal. Which of the last two means TPS and which ping is an inference.
-    private static final String ICON_TPS = "gauge", ICON_PING = "signal";
+    private static final float FONT = 8f, ICON = 9f, GAP_IT = 4f, GAP = 10f, PAD_X = 12f, PAD_Y = 7f, ROW_H = 11f, ROW_GAP = 4f, RADIUS = 11f;
 
     private record Item(String icon, String text, float width) {}
 
     private List<Item> row1 = List.of(), row2 = List.of();
     private final Smooth width = new Smooth();
+    private long builtMs = Long.MIN_VALUE / 2;
+    private float targetW;
+
+    private static final long REBUILD_MS = 100L;
 
     public WatermarkElement() { super("watermark", "Watermark", "Ватермарка"); }
 
@@ -44,6 +45,12 @@ public final class WatermarkElement extends HudElement {
 
     @Override
     public void update(HudFrame f) {
+        if (f.nowMs() - builtMs >= REBUILD_MS) { builtMs = f.nowMs(); rebuild(f); }
+        w = Math.max(targetW, width.update(targetW, f.dt(), 14f));
+        h = PAD_Y * 2f + ROW_H * 2f + ROW_GAP;
+    }
+
+    private void rebuild(HudFrame f) {
         ClientPlayNetworkHandler nh = f.mc().getNetworkHandler();
         PlayerListEntry me = nh == null ? null : nh.getPlayerListEntry(f.player().getUuid());
         String ping = me == null ? "--" : Integer.toString(me.getLatency());
@@ -52,22 +59,20 @@ public final class WatermarkElement extends HudElement {
         row1 = List.of(
             item("user", f.player().getName().getString()),
             item("logo", ""),
-            item("chip", f.mc().getCurrentFps() + " FPS"),
-            item(ICON_TPS, tpsText + " TPS"),
-            item(ICON_PING, ping + " ms"));
+            item("fps", f.mc().getCurrentFps() + " FPS"),
+            item("ping", ping + " ms"));
         row2 = List.of(
-            item(null, String.format(Locale.ROOT, "%.1f", HudState.SPEED.get()) + " BPS")); // the sheet has no icon for BPS
-        float target = Math.max(rowWidth(row1), rowWidth(row2)) + PAD_X * 2f;
-        w = Math.max(target, width.update(target, f.dt(), 14f));
-        h = PAD_Y * 2f + ROW_H * 2f + ROW_GAP;
+            item("tps", tpsText + " TPS"),
+            item("bps", String.format(Locale.ROOT, "%.1f", HudState.SPEED.get()) + " BPS"));
+        targetW = Math.max(rowWidth(row1), rowWidth(row2)) + PAD_X * 2f;
     }
 
     @Override
     public void draw(HudPainter p, HudFrame f) {
         var c = p.colors();
-        p.panel(0, 0, w, h, 7f);
-        drawRow(p, row1, PAD_Y, c.text(), c.sub());
-        drawRow(p, row2, PAD_Y + ROW_H + ROW_GAP, c.text(), c.sub());
+        p.panel(0, 0, w, h, RADIUS);
+        drawRow(p, row1, PAD_Y, c.accent(), c.text());
+        drawRow(p, row2, PAD_Y + ROW_H + ROW_GAP, c.accent(), c.text());
     }
 
     private void drawRow(HudPainter p, List<Item> row, float y, int iconColor, int textColor) {
@@ -75,7 +80,7 @@ public final class WatermarkElement extends HudElement {
         for (Item i : row) {
             float tx = x;
             if (i.icon() != null) {
-                p.icon(i.icon(), x, y + (ROW_H - ICON) / 2f, ICON, iconColor);
+                p.vicon(i.icon(), x, y + (ROW_H - ICON) / 2f, ICON, iconColor);
                 tx += ICON + (i.text().isEmpty() ? 0f : GAP_IT);
             }
             p.text(i.text(), tx, y + 1.5f, FONT, textColor);

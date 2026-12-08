@@ -8,6 +8,8 @@ import dev.blossom.combat.math.AimMath;
 import dev.blossom.combat.math.AimMath.Rot;
 import dev.blossom.combat.math.AimMath.V3;
 import dev.blossom.combat.rotation.RotationManager;
+import dev.blossom.render.mc.Render2D;
+import dev.blossom.render.mc.RenderCore;
 import dev.blossom.visuals.Visuals;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -30,11 +32,11 @@ import static dev.blossom.combat.CombatSettings.*;
  * GrimAC Snap); {@link #postTick} (END_CLIENT_TICK) swaps slots and attacks. Per tick there is at most one plan and at
  * most one rotation.
  *
- * <p>Nothing here clicks by itself. An attack starts only from the player's own left click: {@link ClickHook} offers that
- * click to {@link #onAttackClick} (input handling, after {@code preTick} and before the movement packet); if a plan is
- * made the vanilla attack is cancelled and this controller performs one attack in {@code postTick}, otherwise the click
- * stays vanilla. The only thing that happens without a click is the second hit of a Stun Slam combo that one click
- * started (Double Tick) and the hotbar return.
+ * <p>Auto Mace and Auto Stun Slam attack by themselves: while a module is armed (Hold key down, or Always) and a target is
+ * in Radius (and in Fov, when on), the controller plans the attack in {@code preTick} and performs it in {@code postTick}
+ * without any click. The player's own left click in the same tick is then swallowed by {@link ClickHook}, because the
+ * planned attack replaces it; any other click stays vanilla. A Stun Slam combo is axe first, mace on the next tick
+ * (Double Tick) or both in one tick (Single Tick), then the hotbar goes back.
  *
  * <p>With both Auto Mace and Auto Stun Slam on, a target holding a raised shield gets the Stun Slam combo (axe, then
  * mace), any other target gets the mace alone.
@@ -49,9 +51,9 @@ final class CombatController {
 
     private final SpearSwap spear = new SpearSwap();
     private final AttackConfig mace = new AttackConfig("auto_mace", "Auto Mace",
-        "On your left click, swaps to the mace and hits the target in Radius, then swaps back.", "R", false);
+        "Swaps to the mace and hits the target in Radius by itself, then swaps back.", "R", false);
     private final AttackConfig stun = new AttackConfig("auto_stun_slam", "Auto Stun Slam",
-        "On your left click, breaks a raised shield with the axe, then smashes with the mace.", "T", true);
+        "Breaks a raised shield with the axe by itself, then smashes with the mace.", "T", true);
     private final RotationManager rotations = RotationManager.INSTANCE;
 
     private Plan plan;
@@ -106,34 +108,24 @@ final class CombatController {
             }
             return;
         }
+
+        // Automatic start: no click needed. The plan is only made when the rotation (if any) can really hit the target.
+        Plan p = choosePlan(player, System.nanoTime());
+        if (p == null) return;
+        // Without the movement-packet hook GrimAC Snap could not apply its rotation, so it must not attack at all.
+        if (p.cfg().rotationMode() == Rotation.GRIM_SNAP && !rotations.hookFired()) return;
+        if (prepareRotation(client, player, p)) plan = p;
     }
 
     // ---------------------------------------------------------------- the player's own click
 
     /**
-     * Called from {@code MinecraftClient.doAttack} for each physical left click. Returns true when this click was turned
-     * into a planned attack (the vanilla attack is then cancelled); false leaves the click to the game, so a click
-     * with no target, no cooldown, a failed Hit Chance roll or no usable rotation behaves exactly like vanilla.
+     * Called from {@code MinecraftClient.doAttack} for each physical left click. Returns true when the click must be
+     * swallowed: this tick already has a planned attack, a Stun Slam combo is waiting for its second hit, or Spear Swap
+     * owns the hotbar (the click would land with the Item Slot selected, before the spear). Every other click stays vanilla.
      */
     boolean onAttackClick(MinecraftClient client) {
-        try {
-            return claimClick(client);
-        } catch (RuntimeException e) {
-            fault(e);
-            return false;
-        }
-    }
-
-    private boolean claimClick(MinecraftClient client) {
-        ClientPlayerEntity player = client.player;
-        if (plan != null || !playable(client) || returnPending != null || followUp != null || spear.busy()) return false;
-        Plan p = choosePlan(player, System.nanoTime());
-        if (p == null) return false;
-        // Without the movement-packet hook GrimAC Snap could not apply its rotation, so the click is not taken over.
-        if (p.cfg().rotationMode() == Rotation.GRIM_SNAP && !rotations.hookFired()) return false;
-        if (!prepareRotation(client, player, p)) return false;
-        plan = p;
-        return true;
+        return plan != null || followUp != null || spear.busy();
     }
 
     private static LivingEntity candidate(MinecraftClient client, ClientPlayerEntity player, AttackConfig cfg) {
@@ -334,27 +326,30 @@ final class CombatController {
 
     // ---------------------------------------------------------------- Fov circle
 
+    /** Ring thickness in scaled GUI pixels. */
+    private static final float FOV_RING_WIDTH = 1.0f;
+
+    /**
+     * The Fov circle: one anti-aliased ring of the shape renderer (a single quad, smooth edge) instead of the one pixel
+     * rectangles of the old midpoint circle, which looked like a chain of small squares and cost hundreds of fills.
+     */
     void drawFov(DrawContext draw) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (!playable(client) || client.options.hudHidden) return;
         AttackConfig active = stun.module.enabled() && stun.fov.get() && stun.armed(client.player) ? stun
             : mace.module.enabled() && mace.fov.get() && mace.armed(client.player) ? mace : null;
         if (active == null) return;
-        int radius = active.fovRange.get().intValue();
-        if (radius < 1) return;
+        float radius = active.fovRange.get().floatValue();
+        if (radius < 1f) return;
         int color = "theme".equals(active.fovColor.get())
             ? 0xff000000 | BlossomClientGui.context().accentThemes().current().palette().accent() : 0xffffffff;
-        int cx = draw.getScaledWindowWidth() / 2, cy = draw.getScaledWindowHeight() / 2;
-        int x = radius, y = 0, error = 1 - x;
-        while (x >= y) {
-            pixel(draw, cx + x, cy + y, color); pixel(draw, cx + y, cy + x, color);
-            pixel(draw, cx - y, cy + x, color); pixel(draw, cx - x, cy + y, color);
-            pixel(draw, cx - x, cy - y, color); pixel(draw, cx - y, cy - x, color);
-            pixel(draw, cx + y, cy - x, color); pixel(draw, cx + x, cy - y, color);
-            if (error < 0) error += 2 * ++y + 1;
-            else error += 2 * (++y - --x) + 1;
+        float cx = draw.getScaledWindowWidth() / 2f, cy = draw.getScaledWindowHeight() / 2f;
+        Render2D r = RenderCore.init().render2d();   // idempotent; the Fov can be drawn before the menu or the HUD ever initialized it
+        r.begin(draw);
+        try {
+            r.ring(cx, cy, radius, FOV_RING_WIDTH, color);
+        } finally {
+            r.end();
         }
     }
-
-    private static void pixel(DrawContext draw, int x, int y, int color) { draw.fill(x, y, x + 1, y + 1, color); }
 }

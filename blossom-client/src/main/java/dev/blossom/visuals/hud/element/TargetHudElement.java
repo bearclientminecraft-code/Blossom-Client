@@ -8,7 +8,7 @@ import dev.blossom.visuals.hud.HudTheme;
 import dev.blossom.visuals.hud.HudText;
 import dev.blossom.visuals.hud.core.HudMath;
 import dev.blossom.visuals.hud.core.Smooth;
-import dev.blossom.visuals.render.SoulTargetRenderer;
+import dev.blossom.visuals.module.TargetEspModule;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
@@ -26,21 +26,27 @@ public final class TargetHudElement extends HudElement {
         EquipmentSlot.MAINHAND, EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET };
 
     private LivingEntity shown, previous;
-    private long lastSeenMs;
+    private long lastSeenMs, lastPickMs = Long.MIN_VALUE / 2;
+    private LivingEntity picked;
+    private static final long PICK_MS = 50L;
     private final Smooth hp = new Smooth(), gold = new Smooth(), width = new Smooth();
     private String name = "", number = "", extra = "";
     private final List<ItemStack> gear = new ArrayList<>();
 
     public TargetHudElement() { super("target_hud", "Target HUD", "Таргет HUD"); w = MIN_W; h = ITEMS_H + PANEL_H; }
 
-    @Override public boolean wantsDraw(HudFrame f) { return shown != null && f.nowMs() - lastSeenMs < LINGER_MS; }
+    @Override public boolean wantsDraw(HudFrame f) { return shown != null && !shown.isRemoved() && f.nowMs() - lastSeenMs < LINGER_MS; }
 
     @Override public double[] defaults(float sw0, float sh0, float sw, float sh) { return new double[] { 0.5, 0.56 }; }
 
     private LivingEntity resolve(HudFrame f) {
         LivingEntity hint = Visuals.targetEsp().combatTarget();
         if (hint != null && hint.isAlive() && !hint.isRemoved() && hint != f.player()) return hint;
-        return TargetPicker.pick(f.mc(), f.player(), SoulTargetRenderer.MAX_DISTANCE, false, 0);
+        if (f.nowMs() - lastPickMs >= PICK_MS) { // world scan and raycasts once per tick, not per frame
+            lastPickMs = f.nowMs();
+            picked = TargetPicker.pick(f.mc(), f.player(), TargetEspModule.PICK_RANGE, false, 0);
+        }
+        return picked != null && picked.isAlive() && !picked.isRemoved() && f.mc().world != null && f.mc().world.getEntityById(picked.getId()) == picked ? picked : null;
     }
 
     @Override
@@ -48,8 +54,11 @@ public final class TargetHudElement extends HudElement {
         LivingEntity t = resolve(f);
         if (t != null) { shown = t; lastSeenMs = f.nowMs(); }
         else if (f.editing()) { if (shown == null) shown = f.player(); lastSeenMs = f.nowMs(); } // preview while arranging
-        if (shown != null && shown.isRemoved()) shown = null;
         if (shown == null) return;
+        if (shown.isRemoved()) { // keep the last snapshot so the whole card fades out as one piece
+            if (presence.get() < 0.01f) { shown = previous = picked = null; gear.clear(); }
+            return;
+        }
         if (shown != previous) { hp.snap(0f); gold.snap(0f); previous = shown; }
 
         float health = shown.getHealth(), absorb = shown.getAbsorptionAmount(), max = shown.getMaxHealth();

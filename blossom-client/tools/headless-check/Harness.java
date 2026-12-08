@@ -6,6 +6,7 @@ import dev.blossom.client.gui.layout.MenuLayout;
 import dev.blossom.client.gui.layout.Rect;
 import dev.blossom.client.gui.module.DemoModules;
 import dev.blossom.client.gui.module.setting.BooleanSetting;
+import dev.blossom.client.gui.module.setting.ModeSetting;
 import dev.blossom.client.gui.module.setting.NumberSetting;
 import dev.blossom.client.gui.nav.DefaultTabs;
 import dev.blossom.client.gui.nav.TabRegistry;
@@ -74,6 +75,8 @@ public final class Harness {
         GuiLog.sink(s -> {});
         smoke();
         modulesInteraction();
+        modePopup();
+        themeCardsAndArrows();
         searchInteraction();
         searchThemes();
         topPanel();
@@ -121,6 +124,52 @@ public final class Harness {
         }
         TextRenderer.drawn.clear(); ui.render(2);
         check(TextRenderer.drawn.stream().anyMatch(s -> s.contains("Fabric 1.21.11")) && TextRenderer.drawn.contains("Steve"), "player card shows name and 'Fabric 1.21.11'");
+    }
+
+    /** Left click on a mode cycles it, right click opens a list, a click on an entry selects it. Geometry follows ModuleListPage. */
+    static void modePopup() throws Exception {
+        Path dir = Files.createTempDirectory("h"); GuiContext c = ctx(dir);
+        Ui ui = new Ui(c, 960, 540); ui.tab("movement"); ui.render(30);
+        MenuLayout l = ui.layout(); float u = l.u();
+        Rect content = l.content().inset(8f * u);
+        ModuleDescriptor m = c.modules().modules("movement").get(0);
+        ModeSetting mode = (ModeSetting) m.settings().get(0);
+        check(mode.options().size() == 3, "Mode Demo has 3 options");
+        ui.click(content.x() + 30 * u, content.y() + 10 * u, 1); ui.render(40);   // expand
+        double px = content.x() + content.w() - 17 * u, py = content.y() + 29 * u;
+        int i0 = mode.index();
+        ui.click(px, py, 0);
+        check(mode.index() == (i0 + 1) % 3, "left click on a mode cycles to the next option");
+        int i1 = mode.index();
+        ui.click(px, py, 1); ui.render(20);
+        check(mode.index() == i1, "right click only opens the list, the value is unchanged");
+        ui.click(px, py + 11.3f * u + 2 * 8.6f * u, 0);
+        check(mode.index() == 2, "clicking the third entry of the list selects it, index=" + mode.index());
+        ui.click(px, py, 1); ui.render(20);
+        ui.click(content.x() + 5 * u, content.y() + 100 * u, 0);   // click-away
+        check(mode.index() == 2, "click-away closes the list without changing the value");
+        ui.click(px, py, 0);
+        check(mode.index() == 0, "after the list is closed a left click cycles again (2 -> 0)");
+    }
+
+    static void themeCardsAndArrows() throws Exception {
+        Path dir = Files.createTempDirectory("h"); GuiContext c = ctx(dir);
+        Ui ui = new Ui(c, 960, 540); ui.tab("themes"); ui.render(30);
+        Theme a = c.themes().neutral();
+        String other = c.accentThemes().all().get(c.accentThemes().all().size() - 1).id();
+        c.setAccentTheme(other); ui.render(60);
+        Theme b = c.themes().neutral();
+        check(a.card() == b.card() && a.cardBorder() == b.cardBorder() && a.accent() == b.accent(),
+            "the neutral theme used by the theme cards does not change with the accent theme");
+        check(c.themes().resolve().accent() != a.accent(), "while the real theme does follow the accent");
+        boolean ok = true;
+        for (String tab : new String[] {"themes", "config", "settings"}) {
+            ui.tab(tab); ui.render(30);
+            ok &= ui.view.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN, 0, 0) || tab.equals("settings");   // no scroll needed on a small page is fine for settings
+            ui.view.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_UP, 0, 0);
+            ui.render(10);
+        }
+        check(ok, "Down arrow is handled by the Themes and Config pages");
     }
 
     static void modulesInteraction() throws Exception {

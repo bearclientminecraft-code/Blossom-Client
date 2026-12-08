@@ -30,7 +30,7 @@ import java.util.List;
  * every action is shown below the name field. One config is one cell, never the full width.
  */
 public final class ConfigPage extends TabPage {
-    private static final float FIELD_H = 13f, STATUS_H = 9f, GUTTER = 5f, SCROLL_STEP = 14f;
+    private static final float FIELD_H = 13f, STATUS_H = 9f, GUTTER = 5f, SCROLL_STEP = 14f, ARROW_STEP = 18f;
     private static final long CONFIRM_MS = 3000L, STATUS_MS = 6000L;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
 
@@ -201,7 +201,12 @@ public final class ConfigPage extends TabPage {
         return false;
     }
 
-    @Override public boolean keyPressed(int key, int scancode, int modifiers) { return input.keyPressed(key, scancode, modifiers); }
+    /** The name field gets the keys while it is focused; otherwise Up/Down, Page Up/Down, Home/End scroll the list. */
+    @Override
+    public boolean keyPressed(int key, int scancode, int modifiers) {
+        if (input.keyPressed(key, scancode, modifiers)) return true;
+        return !input.focused() && scroll.scrollKey(key, ARROW_STEP * u, listView.h() * 0.8f);
+    }
     @Override public boolean charTyped(int codePoint) { return input.charTyped(codePoint); }
 
     @Override

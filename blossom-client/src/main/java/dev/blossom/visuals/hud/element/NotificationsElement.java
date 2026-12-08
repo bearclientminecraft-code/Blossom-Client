@@ -62,7 +62,7 @@ public final class NotificationsElement extends HudElement {
             p.alpha(v);
             p.panel(x, py, pw, PILL_H, 6f);
             if (n.icon != null) p.item(n.icon, x + PAD, py + (PILL_H - ICON) / 2f, ICON);
-            else p.icon("tablet", x + PAD, py + (PILL_H - ICON) / 2f, ICON, c.text());
+            else p.vicon("module", x + PAD, py + (PILL_H - ICON) / 2f, ICON, c.accent());
             float tx = x + PAD + ICON + 5f;
             p.text(n.text, tx, py + (PILL_H - FONT) / 2f, FONT, c.text());
             if (n.tag != null) p.text(n.tag, tx + HudText.width(n.text, FONT) + 5f, py + (PILL_H - FONT) / 2f, FONT, n.tagOn ? c.accent() : c.sub());

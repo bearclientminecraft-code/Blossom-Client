@@ -3,6 +3,7 @@ package dev.blossom.visuals.hud.element;
 import dev.blossom.visuals.hud.HudFrame;
 import dev.blossom.visuals.hud.HudPainter;
 import dev.blossom.visuals.hud.HudText;
+import dev.blossom.visuals.hud.core.HudColors;
 import dev.blossom.visuals.hud.core.HudMath;
 import dev.blossom.visuals.hud.core.Smooth;
 import net.minecraft.entity.effect.StatusEffect;
@@ -28,6 +29,8 @@ public final class PotionListElement extends HudElement {
 
     private final Map<String, Pot> pots = new LinkedHashMap<>();
     private Map<String, Pot> sample;
+    private final Smooth mirror = new Smooth();
+    private boolean right;
 
     public PotionListElement() { super("potion_list", "Potion List", "Список зелий"); }
 
@@ -53,7 +56,8 @@ public final class PotionListElement extends HudElement {
             RegistryEntry<StatusEffect> type = e.getEffectType();
             Identifier id = type.getKey().map(k -> k.getValue()).orElse(null);
             if (id == null) continue;
-            Pot p = pots.computeIfAbsent(id.toString(), k -> { Pot n = new Pot(); n.max = Math.max(1, e.getDuration()); return n; });
+            Pot p = pots.computeIfAbsent(id.toString(), k -> { Pot n = new Pot(); n.max = Math.max(1, e.getDuration());
+                n.sprite = Identifier.of(id.getNamespace(), "mob_effect/" + id.getPath()); return n; });
             p.live = true;
             p.name = type.value().getName().getString();
             p.level = e.getAmplifier() + 1;
@@ -61,7 +65,6 @@ public final class PotionListElement extends HudElement {
             p.dur = e.getDuration();
             if (p.dur > p.last) p.max = Math.max(1, p.dur); // refreshed or extended: restart the progress line
             p.last = p.dur;
-            p.sprite = Identifier.of(id.getNamespace(), "mob_effect/" + id.getPath());
         }
         Map<String, Pot> view = view(f);
         float maxW = MIN_W, hh = 0f;
@@ -98,20 +101,35 @@ public final class PotionListElement extends HudElement {
     @Override
     public void draw(HudPainter p, HudFrame f) {
         var c = p.colors();
+        // Right half of the screen: the list mirrors (icon, text and progress fill swap sides), animated. A small dead
+        // zone around the center keeps it from flickering while the element is dragged across the middle.
+        if (centerX >= 0f) {
+            float mid = f.sw() / 2f;
+            if (!right && centerX > mid + 6f) right = true;
+            else if (right && centerX < mid - 6f) right = false;
+        }
+        float m = mirror.update(right ? 1f : 0f, f.dt(), 12f);
         float y = 0f;
         for (Pot e : view(f).values()) {
             float v = e.a.get(), pw = pillW(e);
+            float px = (w - pw) * m;                       // pills hug the screen edge side
             p.alpha(v);
-            p.panel(0f, y, pw, PILL_H, 6f);
-            p.guiSprite(e.sprite, PAD, y + 4f, ICON);
+            p.panel(px, y, pw, PILL_H, 6f);
             float tx = PAD + ICON + 6f;
-            p.text(e.name + " " + e.level, tx, y + 5f, FONT, c.text());
-            p.text(timeText(e), tx, y + 15f, FONT_T, c.sub());
-            float bw = pw - PAD * 2f;
-            p.fill(PAD, y + PILL_H - 5f, bw, 2f, 1f, c.track());
-            p.fill(PAD, y + PILL_H - 5f, bw * e.frac.get(), 2f, 1f, c.accent());
+            String l1 = e.name + " " + e.level, l2 = timeText(e);
+            float w1 = HudText.width(l1, FONT), w2 = HudText.width(l2, FONT_T);
+            float ix = px + lerp(PAD, pw - PAD - ICON, m);
+            p.fill(ix - 1.5f, y + 2.5f, ICON + 3f, ICON + 3f, 4f, HudColors.mulAlpha(c.accent(), 0.28f)); // theme plate
+            p.guiSprite(e.sprite, ix, y + 4f, ICON);
+            p.text(l1, px + lerp(tx, pw - tx - w1, m), y + 5f, FONT, c.text());
+            p.text(l2, px + lerp(tx, pw - tx - w2, m), y + 15f, FONT_T, c.sub());
+            float bw = pw - PAD * 2f, fw = bw * e.frac.get();
+            p.fill(px + PAD, y + PILL_H - 5f, bw, 2f, 1f, c.track());
+            p.fill(px + PAD + (bw - fw) * m, y + PILL_H - 5f, fw, 2f, 1f, c.accent());
             y += (PILL_H + GAP) * v;
         }
         p.alpha(1f);
     }
+
+    private static float lerp(float a, float b, float t) { return a + (b - a) * t; }
 }

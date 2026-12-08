@@ -29,6 +29,7 @@ processResources {
     filesMatching("fabric.mod.json") { expand "version": project.version }
 }
 
+// The checks are main() programs run by the *SelfTest tasks; nothing is discovered as a JUnit test.
 tasks.withType(Test).configureEach {
     failOnNoDiscoveredTests = false
 }

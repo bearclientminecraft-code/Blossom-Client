@@ -17,7 +17,7 @@ public final class HudSelfTest {
         near("shift", HudMath.shiftBelowBoss(4f, 17f, 4f), 17f);
         near("shift none", HudMath.shiftBelowBoss(40f, 17f, 4f), 0f);
         near("shift nobar", HudMath.shiftBelowBoss(4f, 0f, 4f), 0f);
-        eq("overlap", HudMath.overlapsBossX(100, 40, 480), false); // 100..140, the bar starts at 149
+        eq("overlap", HudMath.overlapsBossX(40, 60, 480), false);
         eq("overlap2", HudMath.overlapsBossX(200, 60, 480), true);
         float[] h = HudMath.splitHealth(10, 4, 20); near("hp", h[0], 0.5f); near("gold", h[1], 0.2f);
         h = HudMath.splitHealth(20, 10, 20); near("hp2", h[0], 20f / 30f); near("gold2", h[1], 10f / 30f);

@@ -2,7 +2,7 @@ package dev.blossom.client.gui.module.setting;
 
 import java.util.List;
 
-/** One of a fixed list of options (click cycles forward, right click backward). */
+/** One of a fixed list of options (left click cycles forward, right click opens a list to pick one). */
 public final class ModeSetting extends Setting<String> {
     /** @param id stable option id stored in configs ([A-Za-z0-9_-]+); @param labelKey localization key or plain text */
     public record Option(String id, String labelKey) {
@@ -32,6 +32,9 @@ public final class ModeSetting extends Setting<String> {
 
     public void next() { index = (index + 1) % options.size(); }
     public void previous() { index = (index + options.size() - 1) % options.size(); }
+
+    /** Selects the option at this position; an out-of-range index is ignored. */
+    public void select(int i) { if (i >= 0 && i < options.size()) index = i; }
 
     @Override public String serialize() { return selected().id(); }
 

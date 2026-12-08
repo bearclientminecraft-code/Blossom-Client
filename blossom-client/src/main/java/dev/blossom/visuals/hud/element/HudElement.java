@@ -13,6 +13,8 @@ public abstract class HudElement {
     /** Center X and top Y as fractions of the screen; null = default position. */
     public Double fx, fy;
     public float w, h;
+    /** Screen X of the element center in the last frame (set by the manager), for elements that mirror by side. */
+    public float centerX = -1f;
     public final Smooth presence = new Smooth();
     public final Smooth extraY = new Smooth();
 

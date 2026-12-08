@@ -24,6 +24,33 @@ public final class TargetPicker {
 
     static V3 max(Box b) { return new V3(b.maxX, b.maxY, b.maxZ); }
 
+    /**
+     * Visual-only pick (Target Esp): horizontal distance to the hitbox within {@code horizontal}, feet height difference
+     * below {@code vertical}, line of sight; nearest wins. Combat modules keep using {@link #pick}.
+     */
+    public static LivingEntity pickColumn(MinecraftClient client, ClientPlayerEntity player, double horizontal, double vertical) {
+        if (client.world == null || horizontal <= 0 || vertical <= 0) return null;
+        V3 eye = vec(player.getEyePos());
+        LivingEntity best = null;
+        double bestKey = Double.POSITIVE_INFINITY;
+        for (LivingEntity e : client.world.getEntitiesByClass(LivingEntity.class,
+            player.getBoundingBox().expand(horizontal + 0.5, vertical + 0.5, horizontal + 0.5),
+            c -> c != player && c.isAlive() && !c.isRemoved() && !c.isSpectator() && !(c instanceof ArmorStandEntity))) {
+            Box box = e.getBoundingBox();
+            double dx = Math.max(0, Math.max(box.minX - eye.x(), eye.x() - box.maxX));
+            double dz = Math.max(0, Math.max(box.minZ - eye.z(), eye.z() - box.maxZ));
+            double dy = Math.abs(e.getY() - player.getY());
+            double flat = Math.hypot(dx, dz);
+            if (!(flat <= horizontal) || !(dy < vertical) || !player.canSee(e)) continue;
+            double key = flat * flat + dy * dy;
+            if (key < bestKey) {
+                bestKey = key;
+                best = e;
+            }
+        }
+        return best;
+    }
+
     public static LivingEntity pick(MinecraftClient client, ClientPlayerEntity player, double radius, boolean fovOn, double fovPx) {
         if (client.world == null || radius <= 0) return null;
         V3 eye = vec(player.getEyePos());

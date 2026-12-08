@@ -46,7 +46,26 @@ public final class HudManager {
         boolean hit(float mx, float my) { return mx >= x && mx < x + w && my >= y && my < y + h; }
     }
 
+    private static final float PANEL_W = 168f, PANEL_ROW_H = 16f, PANEL_Y = 6f;
+
     private HudManager() {}
+
+    /**
+     * True when a press at (mx, my) belongs to the HUD editor (an element, the settings panel, or a drag in progress).
+     * The Custom Hand editor must not start its own drag then, otherwise both move at once.
+     */
+    public static boolean capturesMouse(float mx, float my) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (!editing(mc)) return false;
+        if (dragging >= 0) return true;
+        float sw = mc.getWindow().getScaledWidth();
+        float ph = 20f + ELEMENTS.size() * PANEL_ROW_H + 20f, px = sw - PANEL_W - 6f;
+        if (mx >= px && mx < px + PANEL_W && my >= PANEL_Y && my < PANEL_Y + ph) return true;
+        for (float[] r : RECTS) {
+            if (r != null && mx >= r[0] - 2f && mx < r[0] + r[2] + 2f && my >= r[1] - 2f && my < r[1] + r[3] + 2f) return true;
+        }
+        return false;
+    }
 
     public static synchronized void register() {
         if (registered) return;
@@ -87,12 +106,13 @@ public final class HudManager {
         lastNs = now;
         float sw = mc.getWindow().getScaledWidth(), sh = mc.getWindow().getScaledHeight();
         boolean editing = editing(mc);
-        HudTheme.Colors colors = HudTheme.resolve(Visuals.hud().style.get());
+        HudTheme.Colors colors = HudTheme.resolve();
         HudFrame f = new HudFrame(mc, mc.player, sw, sh, dt, colors, editing, now);
         float bossBottom = HudMath.bossBarsBottom(HudBossBars.count(mc), (int) sh);
 
         for (int i = 0; i < ELEMENTS.size(); i++) {
             HudElement e = ELEMENTS.get(i);
+            if (!e.enabled && e.presence.get() < 0.01f) { RECTS[i] = null; continue; }
             e.update(f);
             boolean want = e.enabled && (editing || e.wantsDraw(f));
             float pres = e.presence.update(want ? 1f : 0f, dt, 12f);
@@ -105,6 +125,7 @@ public final class HudManager {
                 float need = HudMath.overlapsBossX(pos[0], w, sw) ? HudMath.shiftBelowBoss(pos[1], bossBottom, 4f) : 0f;
                 shift = e.extraY.update(need, dt, 10f);
             }
+            e.centerX = pos[0] + w / 2f;
             RECTS[i] = new float[] { pos[0], pos[1] + shift, w, h, pres };
         }
 
@@ -126,13 +147,13 @@ public final class HudManager {
         if (!editing(mc)) { dragging = -1; return; }
         HookStatus.hit("hud_editor");
         float sw = mc.getWindow().getScaledWidth(), sh = mc.getWindow().getScaledHeight();
-        HudTheme.Colors c = HudTheme.resolve(Visuals.hud().style.get());
+        HudTheme.Colors c = HudTheme.resolve();
         boolean down = GLFW.glfwGetMouseButton(mc.getWindow().getHandle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
         boolean pressed = down && !prevDown, released = !down && prevDown;
         prevDown = down;
 
         // settings panel, top right
-        float pw = 168f, rowH = 16f, px = sw - pw - 6f, py = 6f;
+        float pw = PANEL_W, rowH = PANEL_ROW_H, px = sw - pw - 6f, py = PANEL_Y;
         float ph = 20f + ELEMENTS.size() * rowH + 20f;
         List<Btn> btns = new ArrayList<>();
         boolean ru = HudText.ru();

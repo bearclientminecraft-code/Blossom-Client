@@ -13,13 +13,23 @@ public final class HudText {
      */
     public static BiFunction<String, Float, Float> WIDTH_SOURCE = null;
 
+    private static final int CACHE_MAX = 256;
+    private static final java.util.Map<String, Integer> WIDTHS = new java.util.LinkedHashMap<>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Integer> eldest) { return size() > CACHE_MAX; }
+    };
+
     private HudText() {}
 
     public static float width(String s, float size) {
         if (s == null || s.isEmpty()) return 0f;
         if (WIDTH_SOURCE != null) return WIDTH_SOURCE.apply(s, size);
         MinecraftClient mc = MinecraftClient.getInstance();
-        return mc.textRenderer.getWidth(s) * size / 9f;
+        Integer px = WIDTHS.get(s);
+        if (px == null) {
+            px = mc.textRenderer.getWidth(s);
+            WIDTHS.put(s, px);
+        }
+        return px * size / 9f;
     }
 
     public static boolean ru() {

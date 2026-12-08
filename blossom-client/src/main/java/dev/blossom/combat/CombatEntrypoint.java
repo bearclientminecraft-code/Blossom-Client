@@ -12,7 +12,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
 /**
- * Combat tab: Spear Swap, Auto Mace, Auto Stun Slam; they act only on the player's own left click (see {@link CombatController}). Declared after the GUI entry point; if the
+ * Combat tab: Spear Swap, Auto Mace, Auto Stun Slam; Auto Mace and Auto Stun Slam attack by themselves while armed (see {@link CombatController}). Declared after the GUI entry point; if the
  * GUI is not ready yet the modules are registered once the client has started.
  * {@code /blossomcombat hooks} shows whether the rotation mixin fired.
  */
@@ -34,7 +34,9 @@ public final class CombatEntrypoint implements ClientModInitializer {
                     ctx.getSource().sendFeedback(Text.literal((fired ? "§a[OK] " : "§c[--] ") + "§r"
                         + "GrimAC Snap: ClientPlayerEntity.sendMovementPackets hook"));
                     ctx.getSource().sendFeedback(Text.literal((ClickHook.fired() ? "§a[OK] " : "§c[--] ") + "§r"
-                        + "Click takeover: MinecraftClient.doAttack hook (Auto Mace / Stun Slam act only on your left click)"));
+                        + "Click hook: MinecraftClient.doAttack (swallows your click in the tick of an automatic attack)"));
+                    ctx.getSource().sendFeedback(Text.literal((RotationManager.INSTANCE.renderHookFired() ? "§a[OK] " : "§c[--] ") + "§r"
+                        + "Snap in third person: LivingEntityRenderer.updateRenderState hook (your own model, runs while you are rendered)"));
                     ctx.getSource().sendFeedback(Text.literal("§7Attacks dropped because the rotation was not applied: "
                         + combat.silentSkips()));
                     ctx.getSource().sendFeedback(Text.literal("§7[--] = the hook has not run yet (join a world and wait one tick; for the click hook, left click once) "

@@ -18,6 +18,12 @@ public final class ThemeEngine {
     private int cachedRevision = -1;
     private Theme cached;
 
+    /** Fixed gray palette behind {@link #neutral()}: it never changes with the selected accent theme. */
+    private static final AccentPalette NEUTRAL_PALETTE = new AccentPalette(0xFF1C1C20, 0xFF383840, 0xFFA8A8B2, 0xFF8C8C98, 0xFFC8C8D0);
+    private VisualSurface neutralSurface;
+    private int neutralRevision = -1;
+    private Theme neutralTheme;
+
     private final EnumMap<VisualTheme, VisualSurface> previews = new EnumMap<>(VisualTheme.class);
     private AccentPalette previewPalette;
 
@@ -56,6 +62,21 @@ public final class ThemeEngine {
         cachedRevision = rev;
         cached = new ResolvedTheme(SurfaceTint.apply(s, p), p, appearance.panelOpacity(), appearance.cornerRadius(), appearance.animationSpeed());
         return cached;
+    }
+
+    /**
+     * The current Visual Theme and Appearance, but painted with a fixed neutral palette instead of the selected accent
+     * theme. Used for the cards of the Themes tab, which must look the same whichever theme is active. Cached.
+     */
+    public Theme neutral() {
+        VisualSurface s = visual.surface();
+        int rev = appearance.revision();
+        if (neutralTheme != null && s == neutralSurface && rev == neutralRevision) return neutralTheme;
+        neutralSurface = s;
+        neutralRevision = rev;
+        neutralTheme = new ResolvedTheme(SurfaceTint.apply(s, NEUTRAL_PALETTE), NEUTRAL_PALETTE, appearance.panelOpacity(),
+            appearance.cornerRadius(), appearance.animationSpeed());
+        return neutralTheme;
     }
 
     /** A Visual Theme's own surface painted with the current accent (miniatures in Settings); cached per palette. */

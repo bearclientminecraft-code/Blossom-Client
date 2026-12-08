@@ -6,6 +6,7 @@ import dev.blossom.client.gui.theme.Theme;
 import dev.blossom.render.core.Color;
 import dev.blossom.render.core.CornerRadii;
 import dev.blossom.render.core.Easing;
+import org.lwjgl.glfw.GLFW;
 
 /** Smooth vertical scroll state plus a thin scroll bar. Offsets are in GUI pixels. */
 public final class ScrollArea {
@@ -18,6 +19,23 @@ public final class ScrollArea {
     }
 
     public void scrollBy(float delta) { target = ScrollMath.clamp(target + delta, contentH, viewH); }
+
+    /**
+     * Keyboard scrolling shared by the pages: Up/Down move by {@code lineStep}, Page Up/Down by {@code pageStep},
+     * Home/End jump to the ends. Key repeat keeps it going while held. @return true when the key was a scroll key.
+     */
+    public boolean scrollKey(int key, float lineStep, float pageStep) {
+        switch (key) {
+            case GLFW.GLFW_KEY_UP -> scrollBy(-lineStep);
+            case GLFW.GLFW_KEY_DOWN -> scrollBy(lineStep);
+            case GLFW.GLFW_KEY_PAGE_UP -> scrollBy(-pageStep);
+            case GLFW.GLFW_KEY_PAGE_DOWN -> scrollBy(pageStep);
+            case GLFW.GLFW_KEY_HOME -> scrollBy(-1_000_000f);
+            case GLFW.GLFW_KEY_END -> scrollBy(1_000_000f);
+            default -> { return false; }
+        }
+        return true;
+    }
 
     public boolean scrollable() { return contentH > viewH + 0.5f; }
 

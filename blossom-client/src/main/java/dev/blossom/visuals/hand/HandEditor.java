@@ -65,7 +65,7 @@ public final class HandEditor {
         HookStatus.hit("hand_editor");
         int w = screen.width, h = screen.height;
 
-        if (down && !wasDown && mouseY < h - 16) {
+        if (down && !wasDown && mouseY < h - 16 && !dev.blossom.visuals.hud.HudManager.capturesMouse(mouseX, mouseY)) {
             dragging = true;
             arm = mouseX >= w / 2 ? Arm.RIGHT : Arm.LEFT;
             lastX = mouseX;

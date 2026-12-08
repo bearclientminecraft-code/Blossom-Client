@@ -33,6 +33,7 @@ import java.util.Map;
 /**
  * One category of modules: one module per row, each row the full width of the area. Left click toggles the
  * module, right click expands/collapses its settings (only modules that really have settings can expand).
+ * Inside the settings a left click on a mode (rotation, shader, ...) cycles it, a right click opens a small list to pick an option.
  * While a search query is active the page shows the matches from ALL categories instead.
  * Arrow Up/Down scroll the list; clicking the number of a slider setting lets you type its value.
  */
@@ -53,6 +54,13 @@ public final class ModuleListPage extends TabPage {
     private final ValueEditor editor = new ValueEditor();
     private NumberSetting dragging;
     private Rect dragTrack;
+
+    // Right click on a mode setting opens this small list (left click still cycles to the next option).
+    private ModeSetting popupSetting;
+    private Rect popupAnchor = Rect.EMPTY;
+    private Object popupKey = new Object();
+    private Rect popupBox = Rect.EMPTY;
+    private final List<Rect> popupItems = new ArrayList<>();
     private String cachedQuery;
     private int cachedRevision = -1;
     private List<ModuleDescriptor> cached = List.of();
@@ -66,7 +74,13 @@ public final class ModuleListPage extends TabPage {
 
     @Override public boolean capturesKeys() { return editor.active(); }
 
-    @Override public void blur() { dragging = null; editor.commit(); }
+    @Override public void blur() { dragging = null; editor.commit(); closePopup(); }
+
+    private void closePopup() {
+        popupSetting = null;
+        popupBox = Rect.EMPTY;
+        popupItems.clear();
+    }
 
     private RowState state(ModuleDescriptor m) { return states.computeIfAbsent(m, k -> new RowState()); }
 
@@ -91,6 +105,8 @@ public final class ModuleListPage extends TabPage {
         boolean searching = ctx.search().active();
         rows.clear();
         hits.clear();
+        popupItems.clear();
+        popupBox = Rect.EMPTY;
 
         if (dragging != null) {
             if (!RawInput.leftMouseDown()) dragging = null; else updateDrag(f.mouseX());
@@ -125,6 +141,7 @@ public final class ModuleListPage extends TabPage {
         }
         c.popClip();
         scroll.drawBar(f, bounds, u);
+        drawPopup(f);
     }
 
     private void drawEmpty(UiFrame f, boolean searching) {
@@ -147,7 +164,7 @@ public final class ModuleListPage extends TabPage {
         UiCanvas c = f.canvas();
         Theme t = f.theme();
         Rect header = new Rect(card.x(), card.y(), card.w(), SettingsMetrics.HEADER_H * u);
-        boolean hover = f.hovered(header) && bounds.contains(f.mouseX(), f.mouseY());
+        boolean hover = popupSetting == null && f.hovered(header) && bounds.contains(f.mouseX(), f.mouseY());
         float hk = f.anim(st, "hover", hover, 140f, Easing.CUBIC_OUT);
         float on = f.anim(st, "on", m.enabled(), 180f, Easing.CUBIC_OUT);
         float k = f.anim(st, "expand", st.expanded, 200f, Easing.CUBIC_OUT);
@@ -206,7 +223,7 @@ public final class ModuleListPage extends TabPage {
         Theme t = f.theme();
         float size = LABEL_SIZE * u;
         String label = f.trOr(s.nameKey());
-        boolean hover = interactive && f.hovered(row) && bounds.contains(f.mouseX(), f.mouseY());
+        boolean hover = interactive && popupSetting == null && f.hovered(row) && bounds.contains(f.mouseX(), f.mouseY());
         float hk = f.anim(s, "hover", hover, 120f, Easing.CUBIC_OUT);
         int labelColor = Color.lerp(t.textSecondary(), t.textPrimary(), hk);
 
@@ -245,8 +262,62 @@ public final class ModuleListPage extends TabPage {
             c.textMid(c.fit(label, size, FontStyle.REGULAR, pill.x() - row.x() - 4f * u), row.x(), row.centerY(), size, labelColor, FontStyle.REGULAR);
             c.fill(pill, CornerRadii.of(pill.h() / 2f), Color.lerp(t.accentSoft(), t.selection(), hk * 0.6f));
             c.textCentered(shown, pill, size, t.accentText(), FontStyle.BOLD);
-            if (interactive) hits.add(new SettingHit(row, null, null, s));
+            if (interactive) hits.add(new SettingHit(row, null, pill, s));
         }
+    }
+
+    // ---------------------------------------------------------------- mode list (right click)
+    /**
+     * The list of a mode setting, drawn above everything else of the page. Up to 8 options form one column; longer lists
+     * (the 26 letters of Activate Key) are split into columns of at most 8 rows. It opens under the pill, right-aligned
+     * to it, flips above it when there is no room below, and is kept inside the page area.
+     */
+    private void drawPopup(UiFrame f) {
+        if (popupSetting == null) return;
+        UiCanvas c = f.canvas();
+        Theme t = f.theme();
+        List<ModeSetting.Option> options = popupSetting.options();
+        float size = LABEL_SIZE * u, itemH = 8f * u, pad = 2.2f * u, gap = 0.6f * u;
+        int rowsPerCol = 8;
+        int cols = (options.size() + rowsPerCol - 1) / rowsPerCol;
+        int rows = Math.min(options.size(), rowsPerCol);
+        String[] labels = new String[options.size()];
+        float itemW = cols > 1 ? 11f * u : 24f * u;
+        for (int i = 0; i < labels.length; i++) {
+            labels[i] = f.trOr(options.get(i).labelKey());
+            itemW = Math.max(itemW, c.width(labels[i], size, FontStyle.BOLD) + 9f * u);
+        }
+        itemW = Math.min(itemW, Math.max(12f * u, (bounds.w() - 2f * pad) / cols));
+        float w = cols * itemW + 2f * pad, h = rows * (itemH + gap) - gap + 2f * pad;
+
+        float x = popupAnchor.right() - w;
+        float y = popupAnchor.bottom() + 1.5f * u;
+        if (y + h > bounds.bottom()) y = popupAnchor.y() - 1.5f * u - h;   // no room below: open upwards
+        x = Math.max(bounds.x(), Math.min(x, bounds.right() - w));
+        y = Math.max(bounds.y(), Math.min(y, bounds.bottom() - h));
+        popupBox = new Rect(x, y, w, h);
+
+        float k = f.animFrom(popupKey, "open", 0f, 1f, 110f, Easing.CUBIC_OUT);
+        c.pushAlpha(k);
+        float radius = Panels.radius(t, 3.4f, u);
+        Panels.window(c, t, popupBox, radius, u);
+        int selected = popupSetting.index();
+        float itemRadius = Panels.radius(t, 2.2f, u);
+        for (int i = 0; i < options.size(); i++) {
+            int col = i / rowsPerCol, row = i % rowsPerCol;
+            Rect item = new Rect(x + pad + col * itemW, y + pad + row * (itemH + gap), itemW, itemH);
+            popupItems.add(item);
+            boolean hover = f.hovered(item);
+            float hk = f.anim(popupKey, "item" + i, hover, 90f, Easing.CUBIC_OUT);
+            boolean on = i == selected;
+            if (on) c.fill(item, CornerRadii.of(itemRadius), t.accentSoft());
+            else if (hk > 0.01f) c.fill(item, CornerRadii.of(itemRadius), Color.mulAlpha(t.hover(), hk * 2f));
+            int color = on ? t.accentText() : Color.lerp(t.textSecondary(), t.textPrimary(), hk);
+            String shown = c.fit(labels[i], size, on ? FontStyle.BOLD : FontStyle.REGULAR, itemW - 4f * u);
+            c.textMid(shown, item.centerX() - c.width(shown, size, on ? FontStyle.BOLD : FontStyle.REGULAR) / 2f, item.centerY(), size, color,
+                on ? FontStyle.BOLD : FontStyle.REGULAR);
+        }
+        c.popAlpha();
     }
 
     // ---------------------------------------------------------------- input
@@ -259,6 +330,21 @@ public final class ModuleListPage extends TabPage {
 
     @Override
     public boolean mouseClicked(double x, double y, int button) {
+        if (popupSetting != null) {
+            ModeSetting open = popupSetting;
+            for (int i = 0; i < popupItems.size(); i++) {
+                if (!popupItems.get(i).contains(x, y)) continue;
+                if (button == 0) {
+                    open.select(i);
+                    ctx.modulesChanged();
+                    closePopup();
+                }
+                return true;   // a click on the list never reaches the rows below it
+            }
+            boolean inBox = popupBox.contains(x, y);
+            closePopup();
+            if (button == 0 || inBox) return true;   // click-away only closes; a right click elsewhere may open another list
+        }
         if (editor.mouseClicked(x, y, button)) return true;   // a click outside the field has applied the edit and falls through
         if (!bounds.contains(x, y)) return false;
         for (SettingHit h : hits) {
@@ -287,8 +373,14 @@ public final class ModuleListPage extends TabPage {
                 return true;
             }
             if (s instanceof ModeSetting m) {
-                if (button == 0) m.next(); else if (button == 1) m.previous(); else return false;
-                ctx.modulesChanged();
+                if (button == 0) {
+                    m.next();
+                    ctx.modulesChanged();
+                } else if (button == 1) {
+                    popupSetting = m;
+                    popupAnchor = h.value();
+                    popupKey = new Object();   // restarts the open animation
+                } else return false;
                 return true;
             }
         }
@@ -318,12 +410,17 @@ public final class ModuleListPage extends TabPage {
     @Override
     public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         if (!bounds.contains(x, y)) return false;
+        closePopup();   // the list is anchored to the row, so it would drift away from it
         scroll.scrollBy((float) (-vertical) * SCROLL_STEP * u);
         return true;
     }
 
     @Override
     public boolean keyPressed(int key, int scancode, int modifiers) {
+        if (popupSetting != null) {
+            closePopup();
+            if (key == GLFW.GLFW_KEY_ESCAPE) return true;
+        }
         if (editor.active()) return editor.keyPressed(key, scancode, modifiers);
         if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
             scroll.scrollBy((key == GLFW.GLFW_KEY_DOWN ? 1f : -1f) * ARROW_STEP * u);   // key repeat keeps it going while held

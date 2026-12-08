@@ -32,7 +32,7 @@ import java.util.Locale;
  * sliders move in steps of 0.01 (1.32x, 67 %); clicking the number lets you type a value (Enter applies, Esc cancels).
  */
 public final class SettingsPage extends TabPage {
-    private static final float TITLE = 6.4f, DESC = 4.9f, GAP = 5f, PAD = 8f, GUTTER = 5f, SCROLL_STEP = 14f;
+    private static final float TITLE = 6.4f, DESC = 4.9f, GAP = 5f, PAD = 8f, GUTTER = 5f, SCROLL_STEP = 14f, ARROW_STEP = 18f;
     private static final float BIND_H = 22f, VISUAL_H = 54f, APPEARANCE_H = 61f, LANG_H = 36f;
     private static final float SLIDER_TOP = 20.5f, SLIDER_ROW_H = 13f, LABEL = 5.4f;
 
@@ -330,7 +330,7 @@ public final class SettingsPage extends TabPage {
     @Override
     public boolean keyPressed(int key, int scancode, int modifiers) {
         if (editor.active()) return editor.keyPressed(key, scancode, modifiers);
-        if (!waitingKey) return false;
+        if (!waitingKey) return scroll.scrollKey(key, ARROW_STEP * u, bounds.h() * 0.8f);
         if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
             waitingKey = false;
         } else if (GuiConfig.isBindableKey(key)) {

@@ -596,7 +596,7 @@ public final class GuiSelfTest {
             check(!empty, lang + " has no empty values");
             int identical = 0;
             for (String k : files.get("en").stringPropertyNames()) if (files.get(lang).getProperty(k).equals(files.get("en").getProperty(k))) identical++;
-            int proper = 0;   // proper names (the 17 premium theme names) and the UID label are the same in every language
+            int proper = 0;   // proper names (the 18 premium theme names) and the UID label are the same in every language
             for (String k : files.get("en").stringPropertyNames()) if ((k.startsWith("theme.") || k.equals("profile.uid")) && files.get(lang).getProperty(k).equals(files.get("en").getProperty(k))) proper++;
             check(identical - proper < 12, lang + " is really translated (identical to en: " + (identical - proper) + ")");
         }
@@ -797,9 +797,9 @@ public final class GuiSelfTest {
         ns.set(dev.blossom.client.gui.layout.NumberText.parse("4,3").getAsDouble());
         check(ns.value() == 4.5, "a typed module value snaps to the step: " + ns.value());
 
-        // the 17 premium themes
+        // the 18 premium themes
         List<AccentTheme> prem = dev.blossom.client.gui.theme.PremiumThemes.ALL;
-        check(prem.size() == 17, "17 themes from premium_themes.xlsx");
+        check(prem.size() == 18, "18 themes from premium_themes.xlsx");
         java.util.Set<String> ids = new java.util.HashSet<>();
         ids.add(BlossomTheme.THEME.id());
         Properties en = new Properties(), ru = new Properties(), de = new Properties();
@@ -825,7 +825,7 @@ public final class GuiSelfTest {
             }
         }
         ThemeEngine eng = ThemeEngine.create(VisualTheme.DARK, "deep-sapphire", clock::get, new Appearance());
-        check(eng.accent().all().size() == 18 && eng.accent().all().get(0) == BlossomTheme.THEME, "Blossom + 17, Blossom first");
+        check(eng.accent().all().size() == 19 && eng.accent().all().get(0) == BlossomTheme.THEME, "Blossom + 18, Blossom first");
         check(eng.accent().current().id().equals("deep-sapphire") && eng.accent().palette() == eng.accent().current().palette(), "saved accent theme is selected at startup without a fade");
         check(ThemeEngine.create(VisualTheme.DARK, "no-such-theme", clock::get, new Appearance()).accent().current() == BlossomTheme.THEME, "unknown saved theme -> Blossom");
 

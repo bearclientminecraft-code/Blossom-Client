@@ -48,7 +48,9 @@ public final class PremiumThemes {
         // #16 Olive Silk; file colors 1..5: #2E3A2A #56684C #9AAA80 #D5DCC0 #F4F2E6
         theme("olive-silk", 0xFF2E3A2A, 0xFF56684C, 0xFF9AAA80, 0xFFD5DCC0, 0xFFF4F2E6),
         // #17 Warm Gold; file colors 1..5: #3A2E1A #7D6330 #C9A24F #E8D7A8 #FFFBF2
-        theme("warm-gold", 0xFF3A2E1A, 0xFF7D6330, 0xFFC9A24F, 0xFFE8D7A8, 0xFFFFFBF2)
+        theme("warm-gold", 0xFF3A2E1A, 0xFF7D6330, 0xFFC9A24F, 0xFFE8D7A8, 0xFFFFFBF2),
+        // Midnight Noel; dark-to-light order: midnight blue, evergreen, cranberry, gold, warm ivory
+        theme("midnight-noel", 0xFF0B1426, 0xFF14382F, 0xFF8E1F2F, 0xFFD4AF6A, 0xFFF4EBD9)
     );
 
     private static AccentTheme theme(String id, int background, int secondary, int accent, int lightAccent, int highlight) {
