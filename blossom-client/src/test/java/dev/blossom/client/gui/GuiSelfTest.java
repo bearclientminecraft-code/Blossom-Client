@@ -24,6 +24,7 @@ import dev.blossom.client.gui.module.ModuleCategory;
 import dev.blossom.client.gui.module.ModuleRegistry;
 import dev.blossom.client.gui.module.ModuleSearch;
 import dev.blossom.client.gui.module.setting.BooleanSetting;
+import dev.blossom.client.gui.module.setting.KeySetting;
 import dev.blossom.client.gui.module.setting.ModeSetting;
 import dev.blossom.client.gui.module.setting.NumberSetting;
 import dev.blossom.client.gui.module.setting.Setting;
@@ -628,6 +629,25 @@ public final class GuiSelfTest {
         for (int k = 32; k <= 348; k++) if (GuiConfig.isBindableKey(k)) distinct &= !KeyNames.name(k).isBlank();
         check(distinct, "every bindable key has a name");
         check(GuiConfig.isBindableKey(344) && !GuiConfig.isBindableKey(256) && !GuiConfig.isBindableKey(-1) && !GuiConfig.isBindableKey(349), "bindable range");
+
+        // KeySetting (Activate Key): default, set/clear, text form, legacy letters, rejects
+        KeySetting ks = new KeySetting("activate_key", "Activate Key", 71);
+        check(ks.key() == 71 && ks.bound() && ks.get() == 71 && ks.serialize().equals("71"), "key setting default");
+        check(ks.set(344) && ks.key() == 344 && !ks.set(256) && ks.key() == 344 && !ks.set(-1) && !ks.set(31) && !ks.set(349) && ks.key() == 344, "key setting accepts bindable keys only (Escape reserved)");
+        ks.clear();
+        check(!ks.bound() && ks.key() == KeySetting.NONE && ks.serialize().equals("none"), "key setting cleared is 'none', not a real key");
+        check(ks.deserialize("none") && !ks.bound() && ks.deserialize("90") && ks.key() == 90 && ks.deserialize(" 71 ") && ks.key() == 71, "key setting text round trip");
+        check(ks.deserialize("G") && ks.key() == 71 && ks.deserialize("Z") && ks.key() == 90 && ks.deserialize("A") && ks.key() == 65, "legacy letter configs load (G -> 71)");
+        int before = ks.key();
+        check(!ks.deserialize("g") && !ks.deserialize("") && !ks.deserialize(null) && !ks.deserialize("256") && !ks.deserialize("-1") && !ks.deserialize("12x") && !ks.deserialize("99999999999") && ks.key() == before, "invalid stored keys are refused and keep the value");
+        ks.set(300); ks.reset();
+        check(ks.key() == 71, "key setting reset goes back to the default");
+        KeySetting unbound = new KeySetting("k", "k", KeySetting.NONE);
+        check(!unbound.bound() && unbound.serialize().equals("none"), "key setting may start unbound");
+        boolean badDefault = false;
+        try { new KeySetting("k", "k", 256); } catch (IllegalArgumentException ex) { badDefault = true; }
+        check(badDefault, "key setting with Escape as default rejected");
+        check(SettingsMetrics.rowHeight(ks) == SettingsMetrics.KEY_H && SettingsMetrics.panelHeight(List.of(ks)) > 0f, "key setting has a row height");
 
         KeyEdge e = new KeyEdge();
         check(!e.update(false, true) && e.update(true, true) && !e.update(true, true) && !e.update(false, true) && e.update(true, true), "rising edge opens once per press");

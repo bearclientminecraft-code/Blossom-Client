@@ -17,8 +17,17 @@ import net.minecraft.util.Identifier;
  * {@code /blossomcombat hooks} shows whether the rotation mixin fired.
  */
 public final class CombatEntrypoint implements ClientModInitializer {
+    private static CombatController active;
+
+    /** True when Auto Mace / Auto Stun Slam / Spear Swap own the current tick (valid after START_CLIENT_TICK's preTick). Client thread only. */
+    public static boolean combatBusy() {
+        CombatController c = active;
+        return c != null && c.busy();
+    }
+
     @Override public void onInitializeClient() {
         CombatController combat = new CombatController();
+        active = combat;
         if (BlossomClientGui.initialized()) combat.register(BlossomClientGui.context());
         else ClientLifecycleEvents.CLIENT_STARTED.register(client -> combat.register(BlossomClientGui.context()));
 

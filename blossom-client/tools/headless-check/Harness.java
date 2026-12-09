@@ -5,7 +5,9 @@ import dev.blossom.client.gui.api.PlayerInfo;
 import dev.blossom.client.gui.layout.MenuLayout;
 import dev.blossom.client.gui.layout.Rect;
 import dev.blossom.client.gui.module.DemoModules;
+import dev.blossom.client.gui.module.Module;
 import dev.blossom.client.gui.module.setting.BooleanSetting;
+import dev.blossom.client.gui.module.setting.KeySetting;
 import dev.blossom.client.gui.module.setting.ModeSetting;
 import dev.blossom.client.gui.module.setting.NumberSetting;
 import dev.blossom.client.gui.nav.DefaultTabs;
@@ -76,6 +78,7 @@ public final class Harness {
         smoke();
         modulesInteraction();
         modePopup();
+        keyBindPopup();
         themeCardsAndArrows();
         searchInteraction();
         searchThemes();
@@ -150,6 +153,118 @@ public final class Harness {
         check(mode.index() == 2, "click-away closes the list without changing the value");
         ui.click(px, py, 0);
         check(mode.index() == 0, "after the list is closed a left click cycles again (2 -> 0)");
+    }
+
+
+    /**
+     * Activate Key: click the row -> the 4:3 window opens, click the key -> waiting, press a key -> bound and saved.
+     * Geometry follows ModuleListPage / KeyBindPopup (row right edge = page right - 13u, window right-aligned to the pill).
+     */
+    static void keyBindPopup() throws Exception {
+        Path dir = Files.createTempDirectory("h"); GuiContext c = ctx(dir);
+        KeySetting ks = new KeySetting("activate_key", "Activate Key", 71);
+        Module demo = new Module("a_key_demo", "A Key Demo", "", ModuleCategory.MISC, List.of(ks), null);
+        c.registerModule(demo);
+        Ui ui = new Ui(c, 960, 540); ui.tab("misc"); ui.render(30);
+        float u = ui.layout().u();
+        Rect content = ui.layout().content().inset(8f * u);
+        check(c.modules().modules("misc").get(0) == demo, "key demo is the first row of Misc (A-Z)");
+
+        ui.click(content.x() + 30 * u, content.y() + 10 * u, 1); ui.render(40);   // right click header: expand
+        double rowX = content.right() - 20 * u, rowY = content.y() + 29 * u;
+        TextRenderer.drawn.clear(); ui.render(2);
+        check(TextRenderer.drawn.contains("G") && TextRenderer.drawn.contains("Activate Key"), "the row shows the label and the bound key G; drawn: " + TextRenderer.drawn);
+
+        ui.click(rowX, rowY, 0); ui.render(1);
+        check(ks.key() == 71, "opening the window does not change the bind");
+        TextRenderer.drawn.clear(); ui.render(40);
+        check(TextRenderer.drawn.contains("Click the key,") && TextRenderer.drawn.contains("then press any key") && TextRenderer.drawn.contains("Unbind"), "the window is open: two-line hint and Unbind drawn");
+        check(!ui.view.capturesKeys(), "not capturing before the key was clicked");
+
+        Rect win = ui.layout().window();
+        double capX = win.centerX(), capY = win.centerY() - 5.5f * u;   // window centered in the menu: cap = top + 18.5u, top = center - 24u
+        ui.click(capX, capY, 0); ui.render(3);
+        TextRenderer.drawn.clear(); ui.render(2);
+        check(ui.view.capturesKeys() && TextRenderer.drawn.contains("Press a key..."), "clicking the key starts the capture; drawn: " + TextRenderer.drawn);
+        check(ui.view.charTyped('q'), "typed characters are swallowed while waiting");
+        check(ui.view.keyPressed(9999, 0, 0) && ks.key() == 71 && ui.view.capturesKeys(), "a key that cannot be bound is ignored and the capture goes on");
+        check(ui.view.keyPressed(256, 0, 0) && ks.key() == 71 && !ui.view.capturesKeys(), "Esc cancels the capture, keeps the bind and does not close the menu");
+        check(ui.view.keyPressed(256, 0, 0), "a second Esc closes the window (consumed)");
+        ui.render(20);
+        check(!ui.view.keyPressed(256, 0, 0), "a third Esc is no longer consumed by the page (the screen may close)");
+
+        ui.click(rowX, rowY, 1); ui.render(40);   // right click opens it too
+        ui.click(capX, capY, 0); ui.render(2);
+        check(ui.view.keyPressed(81, 0, 0), "a key press is consumed");
+        check(ks.key() == 81 && !ui.view.capturesKeys(), "pressing Q bound Q, capture ended");
+        check(ui.view.charTyped('q'), "the character event of the bound key is swallowed (does not reach the search field)");
+        TextRenderer.drawn.clear(); ui.render(2);
+        check(TextRenderer.drawn.contains("Q") && !TextRenderer.drawn.contains("G"), "the new key is shown; drawn: " + TextRenderer.drawn);
+        c.flush();
+        Properties saved = new Properties();
+        try (var in = Files.newBufferedReader(dir.resolve("blossom").resolve("modules.properties"))) { saved.load(in); }
+        check("81".equals(saved.getProperty("module.a_key_demo.setting.activate_key")), "the bind is saved as the key code: " + saved.getProperty("module.a_key_demo.setting.activate_key"));
+
+        Thread.sleep(520); ui.render(30);   // auto close (real clock) and the slide back
+        ui.click(rowX, rowY, 0); ui.render(40);
+        ui.click(capX, capY, 0); ui.render(2);
+        check(ui.view.keyPressed(344, 0, 0) && ks.key() == 344, "modifier keys can be bound (Right Shift)");
+        TextRenderer.drawn.clear(); ui.render(2);
+        check(TextRenderer.drawn.contains("Right Shift"), "the key name is shown; drawn: " + TextRenderer.drawn);
+
+        Thread.sleep(520); ui.render(30);
+        ui.click(rowX, rowY, 0); ui.render(40);
+        boolean on = demo.enabled();
+        ui.click(content.x() + 5 * u, content.y() + 160 * u, 0); ui.render(30);   // click-away
+        check(demo.enabled() == on && ks.key() == 344, "click-away closes the window and changes nothing");
+        check(!ui.view.keyPressed(256, 0, 0), "after the click-away the window is closed (Esc not consumed)");
+
+        ui.click(rowX, rowY, 0); ui.render(40);
+        double clrX = win.centerX(), clrY = win.centerY() + 18.5f * u;
+        ui.click(clrX, clrY, 0); ui.render(30);
+        check(!ks.bound() && ks.serialize().equals("none"), "Unbind clears the key");
+        TextRenderer.drawn.clear(); ui.render(2);
+        check(TextRenderer.drawn.contains("None"), "an unbound key shows 'None'; drawn: " + TextRenderer.drawn);
+
+        // collapsing the row (right click on the header) must take the window with it
+        ui.click(rowX, rowY, 0); ui.render(40);
+        ui.click(content.x() + 30 * u, content.y() + 10 * u, 1); ui.render(60);
+        TextRenderer.drawn.clear(); ui.render(2);
+        check(!TextRenderer.drawn.contains("Unbind") && !TextRenderer.drawn.contains("Esc to cancel"), "collapsing the row closes the bind window");
+
+        // all three languages carry the strings
+        for (String lang : new String[] {"ru", "de", "en"}) {
+            c.setLanguage(lang);
+            for (String key : new String[] {"bind.none", "bind.press", "bind.hint", "bind.hint.waiting", "bind.clear"}) {
+                check(c.loc().has(key) && !c.loc().tr(key).equals(key) && !c.loc().tr(key).isBlank(), lang + " has " + key);
+            }
+        }
+        c.setLanguage("en");
+
+        // an old config written when Activate Key was a letter list still loads
+        Path old = Files.createTempDirectory("h");
+        Files.createDirectories(old.resolve("blossom"));
+        Properties legacy = new Properties();
+        legacy.setProperty("format", "1");
+        legacy.setProperty("module.a_key_demo.setting.activate_key", "H");
+        try (var out = Files.newBufferedWriter(old.resolve("blossom").resolve("modules.properties"))) { legacy.store(out, null); }
+        GuiContext c2 = ctx(old);
+        KeySetting ks2 = new KeySetting("activate_key", "Activate Key", 71);
+        c2.registerModule(new Module("a_key_demo", "A Key Demo", "", ModuleCategory.MISC, List.of(ks2), null));
+        check(ks2.key() == 72, "a legacy letter 'H' in modules.properties loads as GLFW 72, got " + ks2.key());
+
+        // small windows: the 4:3 panel shrinks instead of overflowing, no NaN or unbalanced stacks
+        for (int[] sz : new int[][] {{240, 135}, {427, 240}, {2560, 1440}}) {
+            Path d2 = Files.createTempDirectory("h"); GuiContext c3 = ctx(d2);
+            c3.registerModule(new Module("a_key_demo", "A Key Demo", "", ModuleCategory.MISC, List.of(new KeySetting("activate_key", "Activate Key", 71)), null));
+            Ui u3 = new Ui(c3, sz[0], sz[1]); u3.tab("misc"); u3.render(20);
+            float uu = u3.layout().u(); Rect ct = u3.layout().content().inset(8f * uu);
+            u3.click(ct.x() + 30 * uu, ct.y() + 10 * uu, 1); u3.render(40);
+            u3.click(ct.right() - 20 * uu, ct.y() + 29 * uu, 0); u3.render(40);
+            Rect w3 = u3.layout().window(); u3.click(w3.centerX(), w3.centerY() - 5.5f * uu, 0); u3.render(5);
+            check(u3.view.capturesKeys(), "window " + sz[0] + "x" + sz[1] + ": the capture can start");
+            u3.view.keyPressed(256, 0, 0); u3.view.keyPressed(256, 0, 0); u3.render(20);
+        }
     }
 
     static void themeCardsAndArrows() throws Exception {

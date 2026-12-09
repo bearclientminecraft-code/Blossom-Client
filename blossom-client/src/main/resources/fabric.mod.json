@@ -10,7 +10,9 @@
       "dev.blossom.render.mc.BlossomRender",
       "dev.blossom.client.gui.BlossomGuiEntrypoint",
       "dev.blossom.visuals.VisualsEntrypoint",
-      "dev.blossom.combat.CombatEntrypoint"
+      "dev.blossom.combat.CombatEntrypoint",
+      "dev.blossom.aura.AuraEntrypoint",
+      "dev.blossom.misc.MiscEntrypoint"
     ]
   },
   "accessWidener": "blossom_render.accesswidener",

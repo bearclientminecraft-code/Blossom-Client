@@ -69,3 +69,21 @@ tasks.register('hudSelfTest', JavaExec) {
     classpath = sourceSets.main.output + sourceSets.test.output
     mainClass = 'dev.blossom.visuals.hud.HudSelfTest'
 }
+
+tasks.register('atmosphereSelfTest', JavaExec) {
+    group = 'verification'
+    classpath = sourceSets.main.output + sourceSets.test.output
+    mainClass = 'dev.blossom.visuals.module.AtmosphereSelfTest'
+}
+
+tasks.register('auraSelfTest', JavaExec) {
+    group = 'verification'
+    classpath = sourceSets.main.output + sourceSets.test.output
+    mainClass = 'dev.blossom.aura.rotation.AuraRotationSelfTest'
+}
+
+tasks.register('miscSelfTest', JavaExec) {
+    group = 'verification'
+    classpath = sourceSets.main.output + sourceSets.test.output
+    mainClass = 'dev.blossom.misc.MiscSelfTest'
+}

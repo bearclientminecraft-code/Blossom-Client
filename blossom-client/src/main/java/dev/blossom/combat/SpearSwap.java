@@ -3,6 +3,7 @@ package dev.blossom.combat;
 import dev.blossom.client.gui.module.Module;
 import dev.blossom.client.gui.module.ModuleCategory;
 import dev.blossom.client.gui.module.setting.BooleanSetting;
+import dev.blossom.client.gui.module.setting.KeySetting;
 import dev.blossom.client.gui.module.setting.ModeSetting;
 import dev.blossom.client.gui.module.setting.NumberSetting;
 import dev.blossom.combat.mixin.MinecraftAttackInvoker;
@@ -14,21 +15,27 @@ import java.util.List;
 import static dev.blossom.combat.CombatSettings.*;
 
 /**
- * Spear Swap: attacks with the spear, swaps to Item Slot, swaps back to Spear Slot and attacks again, so the spear is
+ * Spear Swap: attacks with the spear, swaps to Hand Slot, swaps back to Spear Slot and attacks again, so the spear is
  * used between the swaps instead of the slots only being switched. One cycle is: select Spear Slot, left click (the
- * vanilla attack path, so a lunge / jab is whatever the game does for that click), select Item Slot, wait Delay,
+ * vanilla attack path, so a lunge / jab is whatever the game does for that click), select Hand Slot, wait Delay,
  * select Spear Slot, left click, and so on.
  *
- * <p>Click mode performs {@code Lunges} attacks per key press; Hold repeats for as long as the key is down. The cycle
- * always ends on the Spear Slot. The slot swap away is a full tick long at least (the server learns the slot from the
- * vanilla slot sync at the start of the next tick), so Delay and No Spear Delay only add waiting on top of one tick.
- * No rotation is involved.
+ * <p>Click mode performs {@code Lunges} attacks per key press; Hold repeats for as long as the key is down.
+ *
+ * <p>The cycle always ends on the Hand Slot, never on the Spear Slot: the swap back to the Hand Slot follows every
+ * attack (also when the attack throws), the tick after the last attack is checked once more ({@link Phase#SETTLE}) and
+ * the Hand Slot is selected again if the Spear Slot is selected there, and an interrupted cycle (menu opened, module
+ * turned off, world change) leaves the Spear Slot too. A slot the player picked themselves is never touched.
+ *
+ * <p>The slot swap away is a full tick long at least (the server learns the slot from the vanilla slot sync at the
+ * start of the next tick), so Delay and No Spear Delay only add waiting on top of one tick. No rotation is involved.
  */
 final class SpearSwap {
-    private enum Phase { IDLE, AWAY }
+    /** SETTLE: the cycle is over, the next tick verifies once that the Hand Slot is selected. */
+    private enum Phase { IDLE, AWAY, SETTLE }
 
-    private final ModeSetting key = CombatSettings.key("G");
-    private final NumberSetting itemSlot = slot("item_slot", "Item Slot", 1);
+    private final KeySetting key = CombatSettings.key("G");
+    private final NumberSetting itemSlot = slot("item_slot", "Hand Slot", 1);
     private final NumberSetting spearSlot = slot("spear_slot", "Spear Slot", 3);
     private final ModeSetting mode = mode("mode", "Mode", "click", opt("click", "Click"), opt("hold", "Hold"));
     private final NumberSetting lunges = number("lunges", "Lunges (Click)", 3, 1, 12);
@@ -52,12 +59,12 @@ final class SpearSwap {
         boolean edge = down && !wasDown;
         wasDown = down;
         boolean slotsValid = index(spearSlot) != index(itemSlot);
-        trigger = module.enabled() && slotsValid && phase == Phase.IDLE
+        trigger = module.enabled() && slotsValid && phase != Phase.AWAY
             && (edge || (down && "hold".equals(mode.get())));
     }
 
     /** True while Spear Swap owns the hotbar (a cycle is running or a press is waiting), so attacks must not start. */
-    boolean busy() { return phase != Phase.IDLE || trigger; }
+    boolean busy() { return phase == Phase.AWAY || trigger; }
 
     void cancel() {
         phase = Phase.IDLE;
@@ -67,6 +74,15 @@ final class SpearSwap {
         down = false;
     }
 
+    /**
+     * Ends an interrupted cycle (menu opened, focus lost, world change) and leaves the hotbar on the Hand Slot if the
+     * Spear Slot is the one selected. Never changes a slot the player selected themselves.
+     */
+    void release(ClientPlayerEntity player) {
+        if (player != null && phase != Phase.IDLE) leaveSpearSlot(player);
+        cancel();
+    }
+
     /** END of tick (after the movement packet). Returns true if Spear Swap used this tick. */
     boolean handle(MinecraftClient client, ClientPlayerEntity player, long now) {
         boolean pressedNow = trigger;
@@ -74,19 +90,27 @@ final class SpearSwap {
         int spear = index(spearSlot), item = index(itemSlot);
         if (!module.enabled() || spear == item) {
             boolean was = phase != Phase.IDLE;
+            if (was && spear != item) leaveSpearSlot(player);
             cancel();
             return was;
         }
+        boolean settled = false;
+        if (phase == Phase.SETTLE) {
+            phase = Phase.IDLE;
+            if (selected(player) == spear) {   // something put the Spear Slot back after the last swap: the cycle must end on the Hand Slot
+                select(player, item);
+                settled = true;
+            }
+        }
         if (phase == Phase.AWAY) {
             boolean hold = "hold".equals(mode.get());
-            // The player changed the slot meanwhile, or released the key in Hold: end the cycle on the spear.
+            // The player changed the slot meanwhile: leave their choice alone. Key released in Hold: already on the Hand Slot.
             if (selected(player) != item) {
                 cancel();
                 return true;
             }
             if (hold && !down) {
-                select(player, spear);
-                phase = Phase.IDLE;
+                phase = Phase.SETTLE;
                 return true;
             }
             if (now < nextAt) return true;
@@ -94,7 +118,7 @@ final class SpearSwap {
             lunge(client, player, spear, item, hold, now);
             return true;
         }
-        if (!pressedNow) return false;
+        if (!pressedNow) return settled;
         remaining = "hold".equals(mode.get()) ? Integer.MAX_VALUE : lunges.get().intValue();
         if (waitCooldown.get() && player.getAttackCooldownProgress(0) < 1f) {
             // Not ready yet: start as soon as the cooldown is full, as a cycle that is already "away" from the spear.
@@ -107,17 +131,29 @@ final class SpearSwap {
         return true;
     }
 
-    /** One attack with the spear, then (if more are due) the swap away to Item Slot. */
+    /** One attack with the spear, then the swap to Hand Slot; more attacks follow while due, otherwise the cycle ends there. */
     private void lunge(MinecraftClient client, ClientPlayerEntity player, int spear, int item, boolean hold, long now) {
         select(player, spear);
-        ClickHook.internal(() -> ((MinecraftAttackInvoker) (Object) client).blossom$attack());
+        try {
+            ClickHook.internal(() -> ((MinecraftAttackInvoker) (Object) client).blossom$attack());
+        } catch (RuntimeException e) {
+            phase = Phase.IDLE;
+            remaining = 0;
+            throw e;
+        } finally {
+            select(player, item);   // always back to the Hand Slot: after every attack, the last one and a failed one
+        }
         if (remaining != Integer.MAX_VALUE) remaining--;
         if (remaining <= 0 || (hold && !down)) {
-            phase = Phase.IDLE;   // stays on the spear
+            phase = Phase.SETTLE;   // the next tick checks once more that the Hand Slot is still the selected one
             return;
         }
-        select(player, item);
         phase = Phase.AWAY;
         nextAt = noSpearDelay.get() ? now : after(now, delay);
+    }
+
+    private void leaveSpearSlot(ClientPlayerEntity player) {
+        int spear = index(spearSlot), item = index(itemSlot);
+        if (spear != item && selected(player) == spear) select(player, item);
     }
 }

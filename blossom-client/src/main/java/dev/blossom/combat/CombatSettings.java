@@ -1,6 +1,7 @@
 package dev.blossom.combat;
 
 import dev.blossom.client.gui.module.setting.BooleanSetting;
+import dev.blossom.client.gui.module.setting.KeySetting;
 import dev.blossom.client.gui.module.setting.ModeSetting;
 import dev.blossom.client.gui.module.setting.NumberSetting;
 import dev.blossom.client.gui.screen.RawInput;
@@ -32,14 +33,20 @@ final class CombatSettings {
 
     static NumberSetting slot(String id, String label, int value) { return number(id, label, value, 1, 9); }
 
-    /** Activate Key: letters A-Z, polled straight from GLFW. */
-    static ModeSetting key(String initial) {
-        List<ModeSetting.Option> options = new ArrayList<>();
-        for (char c = 'A'; c <= 'Z'; c++) options.add(opt(String.valueOf(c), String.valueOf(c)));
-        return new ModeSetting("activate_key", "Activate Key", options, initial);
+    /**
+     * Activate Key: any keyboard key, rebound in the menu (click the row, click the key, press a key). The id stays
+     * {@code activate_key}; configs saved when this was a letter list still load (KeySetting accepts the letter).
+     * @param initialLetter default key, one letter A-Z
+     */
+    static KeySetting key(String initialLetter) {
+        if (initialLetter == null || initialLetter.length() != 1 || initialLetter.charAt(0) < 'A' || initialLetter.charAt(0) > 'Z') {
+            throw new IllegalArgumentException("default Activate Key must be one letter A-Z: " + initialLetter);
+        }
+        return new KeySetting("activate_key", "Activate Key", GLFW.GLFW_KEY_A + initialLetter.charAt(0) - 'A');
     }
 
-    static boolean pressed(ModeSetting key) { return RawInput.keyDown(GLFW.GLFW_KEY_A + key.get().charAt(0) - 'A'); }
+    /** Polled straight from GLFW; an unbound key is never down. */
+    static boolean pressed(KeySetting key) { return key.bound() && RawInput.keyDown(key.key()); }
 
     static int index(NumberSetting slot) { return slot.get().intValue() - 1; }
 

@@ -3,11 +3,11 @@ package dev.blossom.client.gui.module.setting;
 import java.util.Objects;
 
 /**
- * One user-adjustable parameter of a module. Only the three kinds below exist; a module that has no real
+ * One user-adjustable parameter of a module. Only the five kinds below exist; a module that has no real
  * parameters simply has an empty list (the GUI then shows no expand control).
  * {@code id} is stable and used in config files: [A-Za-z0-9_-]+. {@code nameKey} is a localization key or plain text.
  */
-public abstract sealed class Setting<T> permits BooleanSetting, NumberSetting, ModeSetting {
+public abstract sealed class Setting<T> permits BooleanSetting, NumberSetting, ModeSetting, KeySetting, ColorSetting {
     public static final String ID_PATTERN = "[A-Za-z0-9_-]{1,40}";
 
     private final String id, nameKey;

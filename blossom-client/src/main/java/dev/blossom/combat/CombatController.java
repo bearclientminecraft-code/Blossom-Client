@@ -73,6 +73,13 @@ final class CombatController {
     /** Attacks that were dropped because the rotation hook did not fire (0 on a healthy install). */
     int silentSkips() { return silentSkips; }
 
+    /**
+     * True while this controller owns the current tick: an attack plan exists (so a rotation may be planned), a Stun Slam
+     * follow-up or a weapon return is pending, or Spear Swap owns the hotbar. Read after {@link #preTick} in the same tick
+     * by other rotation consumers (Aura) so that they leave the tick alone; RotationManager keeps one plan per tick.
+     */
+    boolean busy() { return plan != null || followUp != null || returnPending != null || spear.busy(); }
+
     // ---------------------------------------------------------------- tick, first half
 
     void preTick(MinecraftClient client) {
@@ -228,7 +235,7 @@ final class CombatController {
             }
             followUp = null;
             returnPending = null;
-            spear.cancel();
+            spear.release(player);   // an interrupted cycle must not leave the hotbar on the Spear Slot
             return;
         }
         long now = System.nanoTime();

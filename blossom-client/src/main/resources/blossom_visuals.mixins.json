@@ -9,9 +9,12 @@
     "ChatHudMixin",
     "ChatScreenMixin",
     "ClientWorldPropertiesMixin",
+    "SkyRenderingMixin",
+    "CloudRendererMixin",
     "DebugHudMixin",
     "FogRendererMixin",
     "HeldItemRendererMixin",
+    "InGameHudAtmosphereMixin",
     "WorldRendererOutlineMixin"
   ],
   "injectors": {

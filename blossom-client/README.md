@@ -50,3 +50,6 @@ Appearance в Settings (скорость анимаций, прозрачнос�
 Spear Swap, Auto Mace, Auto Stun Slam с ротацией GrimAC Snap / Snap Legit / Basic: Mace и Stun Slam срабатывают только на твой левый клик, сами не кликают. Soul Target Esp теперь модуль Target Esp (Mode: Soul) во вкладке Visuals. Проверка хука ротации в игре: `/blossomcombat hooks`. Математика проверяется `gradle combatSelfTest`.
 
 HUD (Watermark, Hot-keys, Notifications, Target HUD, Potion List) как модуль во вкладке Visuals: `docs/HUD.md`. Математика проверяется `gradle hudSelfTest`.
+
+## Aura rotation и Misc
+GrimAC Snap/Focus (чистая логика), Key Pearl, PearlCatch, Auto Respawn во вкладке Misc: `docs/AURA_MISC.md`. Проверки: `gradle auraSelfTest miscSelfTest`.

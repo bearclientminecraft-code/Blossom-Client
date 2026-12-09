@@ -1,18 +1,22 @@
 package dev.blossom.client.gui.page;
 
 import dev.blossom.client.gui.GuiContext;
+import dev.blossom.client.gui.input.KeyNames;
 import dev.blossom.client.gui.api.ModuleDescriptor;
 import dev.blossom.client.gui.layout.Rect;
 import dev.blossom.client.gui.layout.SettingsMetrics;
 import dev.blossom.client.gui.module.ModuleCategory;
 import dev.blossom.client.gui.module.ModuleSearch;
 import dev.blossom.client.gui.module.setting.BooleanSetting;
+import dev.blossom.client.gui.module.setting.ColorSetting;
+import dev.blossom.client.gui.module.setting.KeySetting;
 import dev.blossom.client.gui.module.setting.ModeSetting;
 import dev.blossom.client.gui.module.setting.NumberSetting;
 import dev.blossom.client.gui.module.setting.Setting;
 import dev.blossom.client.gui.screen.RawInput;
 import dev.blossom.client.gui.theme.Theme;
 import dev.blossom.client.gui.ui.Icons;
+import dev.blossom.client.gui.ui.KeyBindPopup;
 import dev.blossom.client.gui.ui.Panels;
 import dev.blossom.client.gui.ui.ScrollArea;
 import dev.blossom.client.gui.ui.TabPage;
@@ -29,6 +33,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 
 /**
  * One category of modules: one module per row, each row the full width of the area. Left click toggles the
@@ -36,6 +41,8 @@ import java.util.Map;
  * Inside the settings a left click on a mode (rotation, shader, ...) cycles it, a right click opens a small list to pick an option.
  * While a search query is active the page shows the matches from ALL categories instead.
  * Arrow Up/Down scroll the list; clicking the number of a slider setting lets you type its value.
+ * A key setting (Activate Key) shows its bind in a pill; a click on the row slides out the bind window
+ * ({@link KeyBindPopup}): click the key there, then press any keyboard key to rebind.
  */
 public final class ModuleListPage extends TabPage {
     private static final float NAME_SIZE = 6.4f, DESC_SIZE = 4.9f, LABEL_SIZE = 5.4f, CHIP_SIZE = 4.6f;
@@ -52,6 +59,9 @@ public final class ModuleListPage extends TabPage {
     private final List<Row> rows = new ArrayList<>();
     private final List<SettingHit> hits = new ArrayList<>();
     private final ValueEditor editor = new ValueEditor();
+    private final KeyBindPopup keyPopup;
+    /** Set while drawing: the row that owns the open bind window is on screen and expanded. Otherwise the window closes. */
+    private boolean keyAnchored;
     private NumberSetting dragging;
     private Rect dragTrack;
 
@@ -68,13 +78,17 @@ public final class ModuleListPage extends TabPage {
     public ModuleListPage(GuiContext ctx, ModuleCategory category) {
         this.ctx = ctx;
         this.category = category;
+        this.keyPopup = new KeyBindPopup(ctx::modulesChanged);
     }
 
     @Override public boolean showsSearch() { return true; }
 
-    @Override public boolean capturesKeys() { return editor.active(); }
+    @Override public boolean capturesKeys() { return editor.active() || keyPopup.waiting(); }
 
-    @Override public void blur() { dragging = null; editor.commit(); closePopup(); }
+    @Override public void blur() { dragging = null; editor.commit(); closePopup(); keyPopup.close(); }
+
+    /** A list or the bind window is open: rows below do not react to the mouse. */
+    private boolean overlayOpen() { return popupSetting != null || keyPopup.isOpen(); }
 
     private void closePopup() {
         popupSetting = null;
@@ -92,6 +106,7 @@ public final class ModuleListPage extends TabPage {
             cachedRevision = rev;
             cached = ctx.search().active() ? ModuleSearch.filter(ctx.modules().all(), q) : ctx.modules().modules(category);
             scroll.scrollBy(-1_000_000f);   // a new result set starts at the top
+            keyPopup.close();
         }
         return cached;
     }
@@ -107,11 +122,13 @@ public final class ModuleListPage extends TabPage {
         hits.clear();
         popupItems.clear();
         popupBox = Rect.EMPTY;
+        keyAnchored = false;
 
         if (dragging != null) {
             if (!RawInput.leftMouseDown()) dragging = null; else updateDrag(f.mouseX());
         }
         if (list.isEmpty()) {
+            keyPopup.close();
             drawEmpty(f, searching);
             return;
         }
@@ -142,6 +159,8 @@ public final class ModuleListPage extends TabPage {
         c.popClip();
         scroll.drawBar(f, bounds, u);
         drawPopup(f);
+        if (keyPopup.isOpen() && !keyAnchored) keyPopup.close();   // its row was collapsed or filtered away
+        keyPopup.render(f, bounds, u);   // last: above rows and the mode list; centered on the content area (the list pane)
     }
 
     private void drawEmpty(UiFrame f, boolean searching) {
@@ -164,7 +183,7 @@ public final class ModuleListPage extends TabPage {
         UiCanvas c = f.canvas();
         Theme t = f.theme();
         Rect header = new Rect(card.x(), card.y(), card.w(), SettingsMetrics.HEADER_H * u);
-        boolean hover = popupSetting == null && f.hovered(header) && bounds.contains(f.mouseX(), f.mouseY());
+        boolean hover = !overlayOpen() && f.hovered(header) && bounds.contains(f.mouseX(), f.mouseY());
         float hk = f.anim(st, "hover", hover, 140f, Easing.CUBIC_OUT);
         float on = f.anim(st, "on", m.enabled(), 180f, Easing.CUBIC_OUT);
         float k = f.anim(st, "expand", st.expanded, 200f, Easing.CUBIC_OUT);
@@ -223,7 +242,7 @@ public final class ModuleListPage extends TabPage {
         Theme t = f.theme();
         float size = LABEL_SIZE * u;
         String label = f.trOr(s.nameKey());
-        boolean hover = interactive && popupSetting == null && f.hovered(row) && bounds.contains(f.mouseX(), f.mouseY());
+        boolean hover = interactive && !overlayOpen() && f.hovered(row) && bounds.contains(f.mouseX(), f.mouseY());
         float hk = f.anim(s, "hover", hover, 120f, Easing.CUBIC_OUT);
         int labelColor = Color.lerp(t.textSecondary(), t.textPrimary(), hk);
 
@@ -262,6 +281,37 @@ public final class ModuleListPage extends TabPage {
             c.textMid(c.fit(label, size, FontStyle.REGULAR, pill.x() - row.x() - 4f * u), row.x(), row.centerY(), size, labelColor, FontStyle.REGULAR);
             c.fill(pill, CornerRadii.of(pill.h() / 2f), Color.lerp(t.accentSoft(), t.selection(), hk * 0.6f));
             c.textCentered(shown, pill, size, t.accentText(), FontStyle.BOLD);
+            if (interactive) hits.add(new SettingHit(row, null, pill, s));
+        } else if (s instanceof ColorSetting cs) {
+            String value = ColorSetting.hex(cs.rgb());
+            boolean editing = editor.isEditing(cs);
+            float vw = c.width(value, size, FontStyle.BOLD);
+            float pw = editing ? Math.max(34f * u, vw + 12f * u) : vw + 8f * u;
+            Rect pill = new Rect(row.right() - pw, row.centerY() - 3.6f * u, pw, 7.2f * u);
+            float sw = 6f * u;
+            Rect swatch = new Rect(pill.x() - sw - 2.5f * u, row.centerY() - sw / 2f, sw, sw);
+            c.textMid(c.fit(label, size, FontStyle.REGULAR, swatch.x() - row.x() - 4f * u), row.x(), row.centerY(), size, labelColor, FontStyle.REGULAR);
+            c.fill(swatch, CornerRadii.of(sw / 2f), 0xFF000000 | cs.rgb());
+            if (editing) {
+                editor.place(new Rect(pill.x(), row.centerY() - 4f * u, pill.w(), 8f * u), u);
+                editor.render(f);
+            } else {
+                c.fill(pill, CornerRadii.of(pill.h() / 2f), Color.lerp(t.accentSoft(), t.selection(), hk * 0.6f));
+                c.textCentered(value, pill, size, t.accentText(), FontStyle.BOLD);
+            }
+            if (interactive) hits.add(new SettingHit(row, null, pill, s));
+        } else if (s instanceof KeySetting ks) {
+            boolean editing = keyPopup.isOpen() && keyPopup.setting() == ks;
+            String value = editing && keyPopup.waiting() ? f.tr("bind.press") : ks.bound() ? KeyNames.name(ks.key()) : f.tr("bind.none");
+            float maxPill = row.w() * 0.55f;
+            String shown = c.fit(value, size, FontStyle.BOLD, maxPill - 8f * u);
+            float pw = Math.max(c.width(shown, size, FontStyle.BOLD) + 8f * u, 14f * u);
+            Rect pill = new Rect(row.right() - pw, row.centerY() - 3.6f * u, pw, 7.2f * u);
+            c.textMid(c.fit(label, size, FontStyle.REGULAR, pill.x() - row.x() - 4f * u), row.x(), row.centerY(), size, labelColor, FontStyle.REGULAR);
+            float ek = f.anim(ks, "editing", editing, 140f, Easing.CUBIC_OUT);
+            c.fill(pill, CornerRadii.of(pill.h() / 2f), Color.lerp(t.accentSoft(), t.selection(), Math.max(hk, ek) * 0.6f));
+            c.textCentered(shown, pill, size, t.accentText(), FontStyle.BOLD);
+            if (keyPopup.isOpen() && keyPopup.setting() == ks && interactive) keyAnchored = true;
             if (interactive) hits.add(new SettingHit(row, null, pill, s));
         }
     }
@@ -330,6 +380,7 @@ public final class ModuleListPage extends TabPage {
 
     @Override
     public boolean mouseClicked(double x, double y, int button) {
+        if (keyPopup.mouseClicked(x, y, button)) return true;
         if (popupSetting != null) {
             ModeSetting open = popupSetting;
             for (int i = 0; i < popupItems.size(); i++) {
@@ -372,6 +423,25 @@ public final class ModuleListPage extends TabPage {
                 updateDrag(x);
                 return true;
             }
+            if (s instanceof ColorSetting cs) {
+                if (button != 0) return false;
+                closePopup();
+                dragging = null;
+                editor.openText(cs, ColorSetting.hex(cs.rgb()), ColorSetting::allowedChar, text -> {
+                    OptionalInt v = ColorSetting.parse(text);   // invalid text changes nothing
+                    if (v.isPresent() && v.getAsInt() != cs.rgb()) {
+                        cs.set(v.getAsInt());
+                        ctx.modulesChanged();
+                    }
+                });
+                return true;
+            }
+            if (s instanceof KeySetting ks) {
+                if (button != 0 && button != 1) return false;
+                closePopup();
+                keyPopup.open(ks);   // left or right click anywhere on the row
+                return true;
+            }
             if (s instanceof ModeSetting m) {
                 if (button == 0) {
                     m.next();
@@ -411,12 +481,14 @@ public final class ModuleListPage extends TabPage {
     public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         if (!bounds.contains(x, y)) return false;
         closePopup();   // the list is anchored to the row, so it would drift away from it
+        keyPopup.close();
         scroll.scrollBy((float) (-vertical) * SCROLL_STEP * u);
         return true;
     }
 
     @Override
     public boolean keyPressed(int key, int scancode, int modifiers) {
+        if (keyPopup.keyPressed(key, scancode, modifiers)) return true;   // capture first: any key may be the new bind
         if (popupSetting != null) {
             closePopup();
             if (key == GLFW.GLFW_KEY_ESCAPE) return true;
@@ -429,5 +501,5 @@ public final class ModuleListPage extends TabPage {
         return false;
     }
 
-    @Override public boolean charTyped(int codePoint) { return editor.charTyped(codePoint); }
+    @Override public boolean charTyped(int codePoint) { return keyPopup.charTyped(codePoint) || editor.charTyped(codePoint); }
 }

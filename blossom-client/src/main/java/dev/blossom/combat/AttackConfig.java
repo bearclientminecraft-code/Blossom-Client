@@ -3,6 +3,7 @@ package dev.blossom.combat;
 import dev.blossom.client.gui.module.Module;
 import dev.blossom.client.gui.module.ModuleCategory;
 import dev.blossom.client.gui.module.setting.BooleanSetting;
+import dev.blossom.client.gui.module.setting.KeySetting;
 import dev.blossom.client.gui.module.setting.ModeSetting;
 import dev.blossom.client.gui.module.setting.NumberSetting;
 import dev.blossom.client.gui.module.setting.Setting;
@@ -19,7 +20,7 @@ import static dev.blossom.combat.CombatSettings.*;
 final class AttackConfig {
     enum Rotation { GRIM_SNAP, SNAP_LEGIT, BASIC }
 
-    final ModeSetting key;
+    final KeySetting key;
     final ModeSetting rotation = mode("rotation", "Rotation", "grim_snap",
         opt("grim_snap", "GrimAC Snap"), opt("snap_legit", "Snap Legit"), opt("basic", "Basic"));
     final ModeSetting mode = mode("mode", "Mode", "hold", opt("hold", "Hold key"), opt("auto", "Always"));

@@ -9,22 +9,38 @@ import dev.blossom.render.mc.text.FontStyle;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.OptionalDouble;
+import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
+import java.util.function.IntPredicate;
 
 /**
  * Inline editor for a slider's number: clicking the number opens a small field in its place, the whole text is
  * selected, so the first typed character replaces it. Enter or a click elsewhere applies (the owner's setter clamps
  * and snaps to the step), Esc cancels, unparsable text changes nothing. One editor per page, one owner at a time.
  * The page calls {@link #place} + {@link #render} instead of drawing the value text while {@link #isEditing}.
+ *
+ * <p>{@link #openText} edits free text instead (a HEX or RGB color): the same field, a character filter and a text
+ * callback; the owner parses and validates the text, so invalid text changes nothing.
  */
 public final class ValueEditor {
-    private static final int MAX_CHARS = 9;
+    private static final int MAX_CHARS = 12;
 
-    /** TextInput restricted to numbers, with "select all" behaviour right after it opens. */
+    /** Character filter that the editor switches between numbers and free text; the field keeps asking this object. */
+    private static final class Filter implements IntPredicate {
+        private IntPredicate current = NumberText::allowedChar;
+
+        @Override public boolean test(int cp) { return current.test(cp); }
+    }
+
+    /** TextInput restricted by the current filter, with "select all" behaviour right after it opens. */
     private static final class Field extends TextInput {
+        private final Filter filter;
         private boolean selectAll;
 
-        Field() { super("", MAX_CHARS, NumberText::allowedChar, null, false); }
+        Field(Filter filter) {
+            super("", MAX_CHARS, filter, null, false);
+            this.filter = filter;
+        }
 
         void begin(String text) {
             setText(text);
@@ -57,7 +73,7 @@ public final class ValueEditor {
 
         @Override
         public boolean charTyped(int cp) {
-            if (selectAll && NumberText.allowedChar(cp)) {
+            if (selectAll && filter.test(cp)) {
                 setText("");
                 selectAll = false;
             }
@@ -65,9 +81,11 @@ public final class ValueEditor {
         }
     }
 
-    private final Field field = new Field();
+    private final Filter filter = new Filter();
+    private final Field field = new Field(filter);
     private Object owner;
     private DoubleConsumer apply;
+    private Consumer<String> applyText;
 
     public boolean active() { return owner != null; }
 
@@ -78,6 +96,18 @@ public final class ValueEditor {
         if (owner != null && owner != o) commit();
         owner = o;
         apply = onValue;
+        applyText = null;
+        filter.current = NumberText::allowedChar;
+        field.begin(initialText);
+    }
+
+    /** Starts a free-text edit for {@code o}; Enter or a click elsewhere hands the text to {@code onText}. */
+    public void openText(Object o, String initialText, IntPredicate allowed, Consumer<String> onText) {
+        if (owner != null && owner != o) commit();
+        owner = o;
+        apply = null;
+        applyText = onText;
+        filter.current = allowed;
         field.begin(initialText);
     }
 
@@ -114,8 +144,13 @@ public final class ValueEditor {
     public void commit() {
         if (owner == null) return;
         DoubleConsumer a = apply;
+        Consumer<String> t = applyText;
         String text = field.text();
         cancel();
+        if (t != null) {
+            t.accept(text);
+            return;
+        }
         OptionalDouble v = NumberText.parse(text);
         if (a != null && v.isPresent()) a.accept(v.getAsDouble());
     }
@@ -123,6 +158,7 @@ public final class ValueEditor {
     public void cancel() {
         owner = null;
         apply = null;
+        applyText = null;
         field.setFocused(false);
     }
 }

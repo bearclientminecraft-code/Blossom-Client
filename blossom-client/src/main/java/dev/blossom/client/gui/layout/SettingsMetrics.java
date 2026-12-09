@@ -1,6 +1,8 @@
 package dev.blossom.client.gui.layout;
 
 import dev.blossom.client.gui.module.setting.BooleanSetting;
+import dev.blossom.client.gui.module.setting.ColorSetting;
+import dev.blossom.client.gui.module.setting.KeySetting;
 import dev.blossom.client.gui.module.setting.ModeSetting;
 import dev.blossom.client.gui.module.setting.NumberSetting;
 import dev.blossom.client.gui.module.setting.Setting;
@@ -11,7 +13,7 @@ import java.util.List;
 public final class SettingsMetrics {
     public static final float HEADER_H = 20f, CARD_GAP = 4f;
     public static final float PANEL_PAD = 3f, ROW_GAP = 1.5f, PANEL_INSET = 4f;
-    public static final float BOOL_H = 12f, MODE_H = 12f, NUMBER_H = 19f;
+    public static final float BOOL_H = 12f, MODE_H = 12f, KEY_H = 12f, COLOR_H = 12f, NUMBER_H = 19f;
 
     private SettingsMetrics() {}
 
@@ -20,6 +22,8 @@ public final class SettingsMetrics {
             case BooleanSetting b -> BOOL_H;
             case NumberSetting n -> NUMBER_H;
             case ModeSetting m -> MODE_H;
+            case KeySetting k -> KEY_H;
+            case ColorSetting c -> COLOR_H;
         };
     }
 

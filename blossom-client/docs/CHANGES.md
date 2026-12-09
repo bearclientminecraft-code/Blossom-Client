@@ -12,3 +12,12 @@
 - HudPainter: texture side constant 64 -> 128 (`ICON_TEX`).
 - WatermarkElement: icons follow the sheet order; BPS has no icon in the sheet, so it is text only (second row).
 - Notifications: module ON/OFF pills (HudNotifications.moduleToggled, HudModuleToggles watcher wired in HudManager.tick and HudState.resetWorldData).
+
+# Key binds (Activate Key)
+- New setting kind `KeySetting` (GLFW key code or `none`; stored as the number, legacy letters A-Z still load). New window `ui/KeyBindPopup` (4:3, slides out under the pill) used by `ModuleListPage`: click the Activate Key row, click the key, press any keyboard key. Esc cancels the capture, "Unbind" clears, click-away closes.
+- Auto Mace, Auto Stun Slam and Spear Swap use it (`CombatSettings.key`, `pressed`). Strings `bind.*` in en/ru/de.
+- Checked only with the headless harness (tools/headless-check) and GuiSelfTest; the combat classes and the real rendering were not compiled or run.
+- Follow-up: the bind window is centered in the menu window and opens from its center line; Spear Swap's "Item Slot" is now "Hand Slot" (same id `item_slot`) and every cycle ends on it.
+
+# Aura rotation and Misc modules
+- Added `dev.blossom.aura.rotation` (GrimAC Snap/Focus, jitter, FOV filter) and `dev.blossom.misc` (Key Pearl, PearlCatch, Auto Respawn) from aura-modules.zip; new entry point `MiscEntrypoint`, gradle tasks `auraSelfTest`, `miscSelfTest`. The Minecraft layer is UNVERIFIED and not compiled here; see docs/AURA_MISC.md.
