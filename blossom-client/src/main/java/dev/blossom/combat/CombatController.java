@@ -1,5 +1,8 @@
 package dev.blossom.combat;
 
+import dev.blossom.aura.nursultan.NursGlue;
+import dev.blossom.aura.nursultan.core.RotValue;
+import dev.blossom.aura.nursultan.rotation.RotationModes;
 import dev.blossom.client.gui.BlossomClientGui;
 import dev.blossom.client.gui.GuiContext;
 import dev.blossom.client.gui.GuiLog;
@@ -60,6 +63,8 @@ final class CombatController {
     private Swap returnPending;
     private FollowUp followUp;
     private boolean rotationPlanned;
+    /** The silent rotation this tick's Nursultan mode produced (null = none); the NURS attack goes out only with it. */
+    private Rot nursPlanned;
     private boolean faultLogged;
     private int silentSkips;
     private boolean silentWarned;
@@ -78,7 +83,7 @@ final class CombatController {
      * follow-up or a weapon return is pending, or Spear Swap owns the hotbar. Read after {@link #preTick} in the same tick
      * by other rotation consumers (Aura) so that they leave the tick alone; RotationManager keeps one plan per tick.
      */
-    boolean busy() { return plan != null || followUp != null || returnPending != null || spear.busy(); }
+    boolean busy() { return plan != null || followUp != null || returnPending != null || rotationPlanned || spear.busy(); }
 
     // ---------------------------------------------------------------- tick, first half
 
@@ -104,6 +109,12 @@ final class CombatController {
         mace.candidate = candidate(client, player, mace);
         stun.candidate = candidate(client, player, stun);
         Visuals.targetEsp().setCombatTarget(stun.candidate != null ? stun.candidate : mace.candidate);
+        if (mace.candidate == null) mace.lastNursRotation = null;
+        if (stun.candidate == null) stun.lastNursRotation = null;
+        // Nursultan rotation modes must track every tick (Legit lerps, Funtime drifts, Spooky plans),
+        // so this runs before the returnPending / spear / followUp early returns — the Double Tick
+        // follow-up plan needs this tick's rotation too. No attack executes during return/spear ticks anyway.
+        updateNursRotation(client, player);
         if (returnPending != null || spear.busy()) return;
 
         if (followUp != null) {
@@ -119,8 +130,9 @@ final class CombatController {
         // Automatic start: no click needed. The plan is only made when the rotation (if any) can really hit the target.
         Plan p = choosePlan(player, System.nanoTime());
         if (p == null) return;
-        // Without the movement-packet hook GrimAC Snap could not apply its rotation, so it must not attack at all.
-        if (p.cfg().rotationMode() == Rotation.GRIM_SNAP && !rotations.hookFired()) return;
+        // Silent modes send the rotation inside the movement packet; without that hook the rotation cannot apply,
+        // so the module must not attack at all (the Nursultan modes are additionally gated in updateNursRotation).
+        if (p.cfg().rotationMode().silent() && !rotations.hookFired()) return;
         if (prepareRotation(client, player, p)) plan = p;
     }
 
@@ -190,6 +202,13 @@ final class CombatController {
         // Already on target (with a margin inside the hitbox): hit without turning at all, which is the least suspicious.
         V3 inLo = new V3(lo.x() + 0.05, lo.y() + 0.05, lo.z() + 0.05), inHi = new V3(hi.x() - 0.05, hi.y() - 0.05, hi.z() - 0.05);
         if (AimMath.rayHitsBox(eye, look, inLo, inHi, reach)) return true;
+        if (mode == Rotation.NURS) {
+            // The seven Nursultan modes: this tick's rotation was already computed and planned silently in
+            // updateNursRotation (the mode algorithms are used unmodified, one rotation per tick). The attack
+            // goes out only when that rotation ray-reaches THIS plan's target box — same guarantee as below.
+            return nursPlanned != null
+                && AimMath.rayHitsBox(eye, AimMath.lookVector(nursPlanned.yaw(), nursPlanned.pitch()), lo, hi, reach);
+        }
         ThreadLocalRandom rnd = ThreadLocalRandom.current();
         V3 jitter = new V3(rnd.nextDouble(-1, 1), rnd.nextDouble(-1, 1), rnd.nextDouble(-1, 1));
         Rot want = AimMath.anglesTo(eye, AimMath.aimPointNearRay(eye, look, lo, hi, 0.5, jitter));
@@ -206,6 +225,36 @@ final class CombatController {
             player.setPitch(have.pitch());
         }
         return true;
+    }
+
+    /**
+     * Computes this tick's silent rotation for the armed module that owns the tick (Stun Slam first, same
+     * priority as the attack plan and the Target Esp hint), through the seven Nursultan mode providers.
+     * Runs every tick the module is armed with a candidate, not only on attack ticks — the tracking modes
+     * (Legit, Spooky, Funtime) converge over ticks. {@code attacking} carries the original call-site meaning
+     * ("will attack this tick"): attack cooldown full and the module's readiness gates passed.
+     */
+    private void updateNursRotation(MinecraftClient client, ClientPlayerEntity player) {
+        nursPlanned = null;
+        AttackConfig cfg = stun.module.enabled() && stun.rotationMode() == AttackConfig.Rotation.NURS
+            && stun.armed(player) && stun.candidate != null ? stun
+            : mace.module.enabled() && mace.rotationMode() == AttackConfig.Rotation.NURS
+            && mace.armed(player) && mace.candidate != null ? mace : null;
+        if (cfg == null) return;
+        RotationModes mode = cfg.nursMode();
+        if (mode == null) return;
+        if (!rotations.hookFired()) return;   // without the movement-packet hook a silent rotation cannot go out
+        boolean attacking = player.getAttackCooldownProgress(0) >= 1f && cfg.ready(player, System.nanoTime());
+        RotValue result = NursRotationAdapter.compute(cfg, mode, client, player, cfg.candidate,
+            cfg.radius.get().floatValue(), attacking);
+        if (result == null) {
+            cfg.lastNursRotation = null;
+            return;
+        }
+        cfg.lastNursRotation = result;
+        rotations.planSilent(player, new Rot(result.yaw, result.pitch));
+        rotationPlanned = true;   // combat owns this tick's rotation; Aura leaves the tick alone (busy())
+        nursPlanned = new Rot(result.yaw, result.pitch);
     }
 
     // ---------------------------------------------------------------- tick, second half
@@ -261,13 +310,13 @@ final class CombatController {
         if (plan != null && rotationReady(player, plan)) execute(client, player, plan, now);
     }
 
-    /** GrimAC Snap attacks only if this tick's movement packet really carried the aimed rotation. */
+    /** Silent modes (GrimAC Snap, the seven Nursultan modes) attack only if this tick's movement packet really carried the planned rotation. */
     private boolean rotationReady(ClientPlayerEntity player, Plan p) {
-        if (p.cfg().rotationMode() != Rotation.GRIM_SNAP || !rotationPlanned || rotations.applied(player)) return true;
+        if (!rotationPlanned || rotations.applied(player)) return true;
         silentSkips++;
         if (!silentWarned) {
             silentWarned = true;
-            GuiLog.warn("GrimAC Snap: the movement packet was not sent with the planned rotation (mixin hook "
+            GuiLog.warn("Silent rotation (GrimAC Snap / Nursultan modes): the movement packet was not sent with the planned rotation (mixin hook "
                 + (rotations.hookFired() ? "fired but the rotation was not applied" : "did NOT fire")
                 + "); attacks with this mode are skipped. See /blossomcombat hooks.");
         }
@@ -296,6 +345,8 @@ final class CombatController {
                 finish(player, p.cfg(), p.previous(), p.first(), now);
             }
         }
+        // was: wf.m_class() reset on attack — the Nursultan modes read this counter (Grim abort gate, Spooky short window)
+        NursGlue.INSTANCE.ticksSinceAttack = 0;
     }
 
     private static void hit(MinecraftClient client, ClientPlayerEntity player, LivingEntity target, int slot) {
@@ -306,8 +357,9 @@ final class CombatController {
 
     private void finish(ClientPlayerEntity player, AttackConfig cfg, int previous, int weapon, long now) {
         if (!cfg.restore.get() || previous == weapon) return;
-        if (cfg.returnDelay.get() == 0) restore(player, weapon, previous);
-        else returnPending = new Swap(player, previous, weapon, after(now, cfg.returnDelay));
+        long at = cfg.returnAt(now);
+        if (at <= now) restore(player, weapon, previous);
+        else returnPending = new Swap(player, previous, weapon, at);
     }
 
     private static boolean playable(MinecraftClient client) {
@@ -324,6 +376,8 @@ final class CombatController {
         plan = null;
         followUp = null;
         returnPending = null;
+        rotationPlanned = false;
+        nursPlanned = null;
         rotations.clear();
         if (!faultLogged) {
             faultLogged = true;

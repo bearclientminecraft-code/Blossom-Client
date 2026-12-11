@@ -9,6 +9,7 @@ import dev.blossom.client.gui.module.setting.KeySetting;
 import dev.blossom.client.gui.module.setting.NumberSetting;
 import dev.blossom.client.gui.module.setting.Setting;
 import dev.blossom.client.gui.screen.RawInput;
+import dev.blossom.util.Humanize;
 import net.minecraft.client.MinecraftClient;
 
 import java.util.ArrayList;
@@ -98,16 +99,18 @@ public final class MiscModules {
         NumberSetting pearl = slotOrAuto("pearl_slot", "Pearl Slot (0 = auto)");
         NumberSetting hand = slotOrAuto("hand_slot", "Hand Slot (0 = stay)");
         NumberSetting delay = new NumberSetting("delay_ms", "Delay (ms)", 50, 0, 1000, 1);
+        NumberSetting humanize = new NumberSetting("humanize_delay", "Humanize Delay (ms)", 0, 0, Humanize.MAX_JITTER_MS, 1);
         BooleanSetting back = new BooleanSetting("return_to_previous", "Return To Previous", true);
         Module m = new Module("key_pearl", "Key Pearl",
             "On the Activate Key: selects the pearl, throws it, then switches back to the previous slot (or the Hand Slot).",
-            ModuleCategory.MISC, List.<Setting<?>>of(key, pearl, hand, delay, back), logic::setEnabled);
+            ModuleCategory.MISC, List.<Setting<?>>of(key, pearl, hand, delay, humanize, back), logic::setEnabled);
         KeyPearlModule.Settings s = logic.settings;
         ENTRIES.add(new Entry(logic, key, () -> {
             s.activateKey = key.key();
             s.pearlKey = pearl.get().intValue();
             s.handSlot = hand.get().intValue();
             s.delayMs = delay.get().intValue();
+            s.humanizeMs = humanize.get().intValue();
             s.returnToPrevious = back.value();
         }));
         return m;
@@ -119,11 +122,12 @@ public final class MiscModules {
         NumberSetting pearl = slotOrAuto("pearl_slot", "Pearl Slot (0 = auto)");
         NumberSetting wind = slotOrAuto("wind_charge_slot", "Wind Charge Slot (0 = auto)");
         NumberSetting delay = new NumberSetting("delay_ms", "Delay (ms)", 50, 0, 1000, 1);
-        NumberSetting flick = new NumberSetting("flick_delay_ms", "Flick Duration (ms)", 120, 0, 1000, 1);
+        NumberSetting flick = new NumberSetting("flick_delay_ms", "Flick Duration (ms, minimum)", 120, 0, 1000, 1);
+        NumberSetting flickSpeed = new NumberSetting("flick_speed", "Flick Max Speed (deg/s)", 600, 60, 3600, 10);
         BooleanSetting back = new BooleanSetting("return_to_previous", "Return Slot And View", true);
         Module m = new Module("pearl_catch", "PearlCatch",
             "On the Activate Key: throws a pearl, switches to a wind charge, flicks the camera so the charge meets the pearl in flight, fires, then returns.",
-            ModuleCategory.MISC, List.<Setting<?>>of(key, pearl, wind, delay, flick, back), logic::setEnabled);
+            ModuleCategory.MISC, List.<Setting<?>>of(key, pearl, wind, delay, flick, flickSpeed, back), logic::setEnabled);
         PearlCatchModule.Settings s = logic.settings;
         ENTRIES.add(new Entry(logic, key, () -> {
             s.activateKey = key.key();
@@ -131,6 +135,7 @@ public final class MiscModules {
             s.windChargeSlot = wind.get().intValue();
             s.delayMs = delay.get().intValue();
             s.flickDelayMs = flick.get().intValue();
+            s.flickSpeedDegPerSec = flickSpeed.get().intValue();
             s.returnToPrevious = back.value();
         }));
         return m;

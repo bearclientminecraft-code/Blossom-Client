@@ -40,11 +40,12 @@ final class SpearSwap {
     private final ModeSetting mode = mode("mode", "Mode", "click", opt("click", "Click"), opt("hold", "Hold"));
     private final NumberSetting lunges = number("lunges", "Lunges (Click)", 3, 1, 12);
     private final NumberSetting delay = number("delay", "Delay (ms)", 50, 0, 150);
+    private final NumberSetting humanize = CombatSettings.humanize();
     private final BooleanSetting noSpearDelay = flag("no_spear_delay", "No Spear Delay", false);
     private final BooleanSetting waitCooldown = flag("wait_cooldown", "Wait Cooldown", false);
     final Module module = new Module("spear_swap", "Spear Swap",
         "Hits with the spear between slot swaps, again and again.", ModuleCategory.COMBAT,
-        List.of(key, itemSlot, spearSlot, mode, lunges, delay, noSpearDelay, waitCooldown), null);
+        List.of(key, itemSlot, spearSlot, mode, lunges, delay, humanize, noSpearDelay, waitCooldown), null);
 
     private Phase phase = Phase.IDLE;
     private int remaining;
@@ -149,7 +150,7 @@ final class SpearSwap {
             return;
         }
         phase = Phase.AWAY;
-        nextAt = noSpearDelay.get() ? now : after(now, delay);
+        nextAt = noSpearDelay.get() ? now : afterHumanized(now, delay, humanize);
     }
 
     private void leaveSpearSlot(ClientPlayerEntity player) {

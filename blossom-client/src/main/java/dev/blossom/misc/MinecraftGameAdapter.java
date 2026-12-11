@@ -1,6 +1,7 @@
 package dev.blossom.misc;
 
 import dev.blossom.aura.rotation.Rotation;
+import dev.blossom.aura.rotation.RotationMath;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.Entity;
@@ -25,7 +26,8 @@ import java.util.List;
  * .interactItem(PlayerEntity, Hand)} returning {@code ActionResult} with {@code isAccepted()}, {@code Items.WIND_CHARGE},
  * {@code RaycastContext(Vec3d, Vec3d, ShapeType, FluidHandling, Entity)}. The inventory calls
  * ({@code getSelectedSlot}/{@code setSelectedSlot}/{@code getStack}) and {@code setYaw}/{@code setPitch} are the same ones
- * the combat package already uses.
+ * the combat package already uses. {@link #setRotation} also writes {@code Entity.prevYaw} / {@code prevPitch} (UNVERIFIED
+ * names; if they differ in 1.21.11 yarn, rename them there; the fallback is {@code changeLookDirection(dx, dy)}).
  */
 public final class MinecraftGameAdapter implements GameAdapter {
     private static MinecraftClient mc() { return MinecraftClient.getInstance(); }
@@ -93,8 +95,15 @@ public final class MinecraftGameAdapter implements GameAdapter {
     public void setRotation(Rotation r) {
         ClientPlayerEntity p = player();
         if (p == null || !Float.isFinite(r.yaw()) || !Float.isFinite(r.pitch())) return;
-        p.setYaw(r.yaw());
-        p.setPitch(r.pitch());
+        float oldYaw = p.getYaw(), oldPitch = p.getPitch();
+        float newYaw = oldYaw + RotationMath.wrap(r.yaw() - oldYaw);   // the short way round, never a full spin
+        float newPitch = RotationMath.clampPitch(r.pitch());
+        p.setYaw(newYaw);
+        p.setPitch(newPitch);
+        // Move the previous angles by the same amount, as Entity.changeLookDirection does for the mouse. The camera draws
+        // lerp(prev, current, tickDelta), so without this it lags a tick behind every per-frame change and then catches up.
+        p.lastYaw += newYaw - oldYaw;
+        p.lastPitch += newPitch - oldPitch;
     }
 
     @Override

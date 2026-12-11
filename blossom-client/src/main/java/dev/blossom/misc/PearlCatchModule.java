@@ -18,7 +18,8 @@ public final class PearlCatchModule extends AbstractMiscModule {
         public int pearlSlot = 0;        // 1..9, 0 = find automatically
         public int windChargeSlot = 0;   // 1..9, 0 = find automatically
         public int delayMs = 50;         // wait between select, throw, fire and return steps
-        public int flickDelayMs = 120;   // duration of the camera flick, eased per rendered frame
+        public int flickDelayMs = 120;   // minimum duration of the camera flick, eased per rendered frame
+        public int flickSpeedDegPerSec = 600; // peak turn speed of the flick; a longer turn takes longer (UNCALIBRATED)
         public boolean returnToPrevious = true; // return to the previous slot and view afterwards
 
         void sanitize() {
@@ -26,6 +27,7 @@ public final class PearlCatchModule extends AbstractMiscModule {
             windChargeSlot = clampInt(windChargeSlot, 0, 9);
             delayMs = clampInt(delayMs, 0, 1000);
             flickDelayMs = clampInt(flickDelayMs, 0, 1000);
+            flickSpeedDegPerSec = clampInt(flickSpeedDegPerSec, 60, 3600);
         }
     }
 
@@ -46,6 +48,12 @@ public final class PearlCatchModule extends AbstractMiscModule {
     private long deadline;
     private long flickStart;
     private Rotation flickFrom;
+    private long flickDurationMs;      // minimum until the first aim solution fixes it from the turn angle
+    private boolean durationFixed;
+    private Rotation lastOut;          // rotation set on the previous frame
+    private long lastFrameMs = -1;
+    private long lastTickMs;
+    private long returnDurationMs = -1;
     private long noSolutionSince = -1;
     private long returnStart;
     private Rotation returnFrom;
@@ -74,6 +82,7 @@ public final class PearlCatchModule extends AbstractMiscModule {
     @Override
     public void onTick(long now) {
         clockMs = now;
+        lastTickMs = now;
         settings.sanitize();
         boolean trigger = pendingTrigger;
         pendingTrigger = false;
@@ -135,8 +144,12 @@ public final class PearlCatchModule extends AbstractMiscModule {
                 }
                 flickStart = now;
                 flickFrom = game.rotation();
+                lastOut = flickFrom;
+                lastFrameMs = -1;
+                flickDurationMs = settings.flickDelayMs;
+                durationFixed = false;
                 cameraTouched = true;
-                deadline = now + settings.flickDelayMs + PearlPhysics.FLICK_EXTRA_TIMEOUT_MS;
+                deadline = now + flickDurationMs + PearlPhysics.FLICK_EXTRA_TIMEOUT_MS;
                 noSolutionSince = -1;
                 state = State.FLICK;
                 info("aiming");
@@ -148,6 +161,9 @@ public final class PearlCatchModule extends AbstractMiscModule {
                 }
                 if (settings.returnToPrevious) {
                     returnFrom = game.rotation();
+                    lastOut = returnFrom;
+                    lastFrameMs = -1;
+                    returnDurationMs = -1;
                     returnStart = now;
                     viewReturned = false;
                     state = State.RETURN_VIEW;
@@ -194,6 +210,7 @@ public final class PearlCatchModule extends AbstractMiscModule {
             return;
         }
         noSolutionSince = -1;
+        fixDuration(sol.get().rotation());
         boolean flickDone = flickProgress(now) >= 1.0;
         double error = RotationMath.angleBetween(game.rotation(), sol.get().rotation());
         if (flickDone && error <= PearlPhysics.FIRE_TOLERANCE_DEG) {
@@ -211,19 +228,51 @@ public final class PearlCatchModule extends AbstractMiscModule {
             if (pearl == null) {
                 return;
             }
-            double remainingMs = Math.max(0.0, flickStart + settings.flickDelayMs - now);
-            int f = 1 + (int) Math.ceil(remainingMs / PearlPhysics.TICK_MS) + PearlPhysics.FIRE_LATENCY_BIAS_TICKS;
+            long dtMs = frameDelta(now);
+            // The pearl state is the one from the last tick, so the fire tick is counted from that tick: the aim point
+            // then only changes when a tick runs, not on every frame.
+            int f = FlickMath.fireTicks(flickStart + flickDurationMs, lastTickMs) + PearlPhysics.FIRE_LATENCY_BIAS_TICKS;
             Optional<PearlIntercept.Solution> sol = solve(pearl, f);
             if (sol.isPresent()) {
-                game.setRotation(lerp(flickFrom, sol.get().rotation(), smooth(flickProgress(now))));
+                Rotation target = sol.get().rotation();
+                fixDuration(target);
+                Rotation out = FlickMath.step(flickFrom, target, lastOut, FlickMath.smooth(flickProgress(now)),
+                        FlickMath.maxStepDeg(settings.flickSpeedDegPerSec, dtMs), FlickMath.POLE_HOLD_DEG);
+                game.setRotation(out);
+                lastOut = out;
             }
         } else if (state == State.RETURN_VIEW && !viewReturned && originalRotation != null) {
-            double p = settings.flickDelayMs <= 0 ? 1.0 : Math.min(1.0, (now - returnStart) / (double) settings.flickDelayMs);
-            game.setRotation(lerp(returnFrom, originalRotation, smooth(p)));
-            if (p >= 1.0) {
+            long dtMs = frameDelta(now);
+            if (returnDurationMs < 0) {
+                returnDurationMs = FlickMath.durationMs(RotationMath.angleBetween(returnFrom, originalRotation),
+                        settings.flickDelayMs, settings.flickSpeedDegPerSec);
+            }
+            double p = returnDurationMs <= 0 ? 1.0 : Math.min(1.0, (now - returnStart) / (double) returnDurationMs);
+            Rotation out = FlickMath.step(returnFrom, originalRotation, lastOut, FlickMath.smooth(p),
+                    FlickMath.maxStepDeg(settings.flickSpeedDegPerSec, dtMs), 0.0);
+            game.setRotation(out);
+            lastOut = out;
+            if (p >= 1.0 && FlickMath.sameView(out, originalRotation)) {
                 viewReturned = true;
             }
         }
+    }
+
+    /** Sets the flick duration once, from the angle to the first aim solution: a long turn takes longer, never less than Flick Duration. */
+    private void fixDuration(Rotation target) {
+        if (durationFixed) {
+            return;
+        }
+        durationFixed = true;
+        flickDurationMs = FlickMath.durationMs(RotationMath.angleBetween(flickFrom, target), settings.flickDelayMs, settings.flickSpeedDegPerSec);
+        deadline = flickStart + flickDurationMs + PearlPhysics.FLICK_EXTRA_TIMEOUT_MS;
+    }
+
+    /** Milliseconds since the previous frame of the current flick or return, 1..100 (16 for the first frame). */
+    private long frameDelta(long now) {
+        long dt = lastFrameMs < 0 ? 16 : now - lastFrameMs;
+        lastFrameMs = now;
+        return Math.max(1L, Math.min(100L, dt));
     }
 
     private Optional<PearlIntercept.Solution> solve(PearlState pearl, int fireDelayTicks) {
@@ -241,20 +290,10 @@ public final class PearlCatchModule extends AbstractMiscModule {
     }
 
     private double flickProgress(long now) {
-        if (settings.flickDelayMs <= 0) {
+        if (flickDurationMs <= 0) {
             return 1.0;
         }
-        return Math.max(0.0, Math.min(1.0, (now - flickStart) / (double) settings.flickDelayMs));
-    }
-
-    private static double smooth(double p) {
-        return p * p * (3.0 - 2.0 * p);
-    }
-
-    private static Rotation lerp(Rotation a, Rotation b, double t) {
-        float yaw = a.yaw() + (float) (RotationMath.wrap(b.yaw() - a.yaw()) * t);
-        float pitch = RotationMath.clampPitch(a.pitch() + (float) ((b.pitch() - a.pitch()) * t));
-        return new Rotation(yaw, pitch);
+        return Math.max(0.0, Math.min(1.0, (now - flickStart) / (double) flickDurationMs));
     }
 
     private void start(long now) {

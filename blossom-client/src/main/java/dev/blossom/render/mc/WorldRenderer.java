@@ -3,18 +3,21 @@ package dev.blossom.render.mc;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * World-space primitives: lines, filled quads/boxes, box outlines, with per-vertex colors and alpha,
- * depth-tested or through-walls. Primitives are collected during the frame (in absolute world
- * coordinates, doubles) and emitted camera-relative in {@link #flush}, so nothing is lost to float
- * precision far from the origin. Lines are camera-facing ribbons with a width in world units, so no
- * line-width state is needed. Buffers are reused between frames.
+ * depth-tested or through-walls, plus textured quads (Target ESP sprites/glow). Primitives are collected during
+ * the frame (in absolute world coordinates, doubles) and emitted camera-relative in {@link #flush}, so nothing
+ * is lost to float precision far from the origin. Lines are camera-facing ribbons with a width in world units,
+ * so no line-width state is needed. Buffers are reused between frames.
  */
 public final class WorldRenderer {
     private static final int DEPTH = 0, NO_DEPTH = 1;
@@ -29,7 +32,7 @@ public final class WorldRenderer {
     private final int[] lineCount = new int[2];
 
     public boolean hasPending() {
-        return quadCount[0] + quadCount[1] + lineCount[0] + lineCount[1] > 0;
+        return quadCount[0] + quadCount[1] + lineCount[0] + lineCount[1] > 0 || !texBatches.isEmpty();
     }
 
     // ---- lines ----
@@ -101,6 +104,61 @@ public final class WorldRenderer {
         outlineBox(b, outline, lineWidth, throughWalls);
     }
 
+    // ---- textured quads ----
+
+    /** One texture's growable quad buffers (one per depth mode). */
+    private static final class TexBatch {
+        double[] pos = new double[12 * 16];   // 4 vertices × xyz per quad
+        float[] uv = new float[8 * 16];       // 4 vertices × (u, v) per quad
+        int[] col = new int[4 * 16];          // 4 vertex colors per quad
+        int count;
+
+        void add(double[] v12, float u0, float v0, float u1, float v1, float u2, float v2, float u3, float v3,
+                 int c0, int c1, int c2, int c3) {
+            if (count * 12 == pos.length) {
+                pos = Arrays.copyOf(pos, pos.length * 2);
+                uv = Arrays.copyOf(uv, uv.length * 2);
+                col = Arrays.copyOf(col, col.length * 2);
+            }
+            System.arraycopy(v12, 0, pos, count * 12, 12);
+            int uo = count * 8, co = count * 4;
+            uv[uo] = u0; uv[uo + 1] = v0; uv[uo + 2] = u1; uv[uo + 3] = v1;
+            uv[uo + 4] = u2; uv[uo + 5] = v2; uv[uo + 6] = u3; uv[uo + 7] = v3;
+            col[co] = c0; col[co + 1] = c1; col[co + 2] = c2; col[co + 3] = c3;
+            count++;
+        }
+
+        void clear() { count = 0; }
+    }
+
+    private final Map<Identifier, TexBatch[]> texBatches = new LinkedHashMap<>();
+    private static final double[] TEX_V = new double[12];
+
+    /**
+     * Textured quad with per-vertex colors (POSITION_TEXTURE_COLOR). Vertex order v0..v3 matches (u,v) pairs;
+     * culling is off, so any winding works. Draws on the Target ESP textures only touch a handful of quads, so
+     * the per-frame allocation is just the shared scratch array.
+     */
+    public void texturedQuad(Identifier texture, double[] v12, float u0, float v0, float u1, float v1,
+                             float u2, float v2, float u3, float v3,
+                             int c0, int c1, int c2, int c3, boolean throughWalls) {
+        if (texture == null) return;
+        for (double d : v12) if (!Double.isFinite(d)) return;
+        TexBatch[] pair = texBatches.computeIfAbsent(texture, k -> new TexBatch[]{new TexBatch(), new TexBatch()});
+        pair[throughWalls ? NO_DEPTH : DEPTH].add(v12, u0, v0, u1, v1, u2, v2, u3, v3, c0, c1, c2, c3);
+    }
+
+    /** Camera-facing billboard with an arbitrary right/up basis, uniform color, full 0..1 UV. */
+    public void texturedBillboard(Identifier texture, double x, double y, double z,
+                                  double rx, double ry, double rz, double ux, double uy, double uz,
+                                  double half, int argb, boolean throughWalls) {
+        TEX_V[0] = x - rx * half + ux * half; TEX_V[1] = y - ry * half + uy * half; TEX_V[2] = z - rz * half + uz * half;
+        TEX_V[3] = x + rx * half + ux * half; TEX_V[4] = y + ry * half + uy * half; TEX_V[5] = z + rz * half + uz * half;
+        TEX_V[6] = x + rx * half - ux * half; TEX_V[7] = y + ry * half - uy * half; TEX_V[8] = z + rz * half - uz * half;
+        TEX_V[9] = x - rx * half - ux * half; TEX_V[10] = y - ry * half - uy * half; TEX_V[11] = z - rz * half - uz * half;
+        texturedQuad(texture, TEX_V, 0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f, argb, argb, argb, argb, throughWalls);
+    }
+
     // ---- emit ----
     /**
      * Emits and clears everything collected so far. {@code matrices} must be the stack whose top
@@ -118,10 +176,38 @@ public final class WorldRenderer {
             quadCount[c] = 0;
             lineCount[c] = 0;
         }
+        for (Map.Entry<Identifier, TexBatch[]> e : texBatches.entrySet()) {
+            TexBatch[] pair = e.getValue();
+            for (int c = 0; c < 2; c++) {
+                if (pair[c].count == 0) continue;
+                VertexConsumer vc = consumers.getBuffer(WorldLayers.textured(e.getKey(), c == DEPTH));
+                emitTexQuads(vc, m, camera, pair[c]);
+                pair[c].clear();
+            }
+        }
+        texBatches.clear();
     }
 
     /** Drops pending primitives (e.g. when the world hook is unavailable) so buffers cannot grow unbounded. */
-    public void discard() { quadCount[0] = quadCount[1] = lineCount[0] = lineCount[1] = 0; }
+    public void discard() {
+        quadCount[0] = quadCount[1] = lineCount[0] = lineCount[1] = 0;
+        for (TexBatch[] pair : texBatches.values()) {
+            pair[0].clear();
+            pair[1].clear();
+        }
+        texBatches.clear();
+    }
+
+    private void emitTexQuads(VertexConsumer vc, Matrix4f m, Vec3d cam, TexBatch b) {
+        for (int q = 0; q < b.count; q++) {
+            for (int v = 0; v < 4; v++) {
+                int po = q * 12 + v * 3, uo = q * 8 + v * 2;
+                vc.vertex(m, (float) (b.pos[po] - cam.x), (float) (b.pos[po + 1] - cam.y), (float) (b.pos[po + 2] - cam.z))
+                    .texture(b.uv[uo], b.uv[uo + 1])
+                    .color(b.col[q * 4 + v]);
+            }
+        }
+    }
 
     private void emitQuads(VertexConsumer vc, Matrix4f m, Vec3d cam, int c) {
         double[] p = quadPos[c];

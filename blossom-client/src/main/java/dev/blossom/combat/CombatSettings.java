@@ -5,11 +5,13 @@ import dev.blossom.client.gui.module.setting.KeySetting;
 import dev.blossom.client.gui.module.setting.ModeSetting;
 import dev.blossom.client.gui.module.setting.NumberSetting;
 import dev.blossom.client.gui.screen.RawInput;
+import dev.blossom.util.Humanize;
 import net.minecraft.client.network.ClientPlayerEntity;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Setting factories and small helpers shared by the combat modules.
@@ -51,6 +53,14 @@ final class CombatSettings {
     static int index(NumberSetting slot) { return slot.get().intValue() - 1; }
 
     static long after(long nowNanos, NumberSetting millis) { return nowNanos + millis.get().longValue() * 1_000_000L; }
+
+    /** Humanize Delay: jitter of plus or minus this many ms (0 = off) applied to the module's delays. */
+    static NumberSetting humanize() { return number("humanize_delay", "Humanize Delay (ms)", 0, 0, Humanize.MAX_JITTER_MS); }
+
+    /** Like {@link #after} but with a random jitter of plus or minus {@code humanizeMs} on the delay, never below 0 ms. */
+    static long afterHumanized(long nowNanos, NumberSetting millis, NumberSetting humanizeMs) {
+        return nowNanos + Humanize.delayMs(millis.get().longValue(), humanizeMs.get().intValue(), ThreadLocalRandom.current()) * 1_000_000L;
+    }
 
     static int selected(ClientPlayerEntity p) { return p.getInventory().getSelectedSlot(); }
 

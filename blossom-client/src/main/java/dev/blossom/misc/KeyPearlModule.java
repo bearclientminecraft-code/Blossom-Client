@@ -1,6 +1,9 @@
 package dev.blossom.misc;
 
 import dev.blossom.misc.GameAdapter.ItemKind;
+import dev.blossom.util.Humanize;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.random.RandomGenerator;
 
 /** Key pearl: on the activate key, select the pearl, throw it, then switch to the hand slot (or back). */
 public final class KeyPearlModule extends AbstractMiscModule {
@@ -9,18 +12,22 @@ public final class KeyPearlModule extends AbstractMiscModule {
         public int pearlKey = 0;           // hotbar number 1..9 holding the pearl, 0 = find automatically
         public int handSlot = 0;           // hotbar number 1..9 to end on, 0 = stay on the pearl slot
         public int delayMs = 50;           // wait between select, throw and switch
+        public int humanizeMs = 0;         // Humanize Delay: the wait above varies by plus or minus this many ms, 0 = off
         public boolean returnToPrevious = true; // end on the slot that was selected before; wins over handSlot
 
         void sanitize() {
             pearlKey = clampInt(pearlKey, 0, 9);
             handSlot = clampInt(handSlot, 0, 9);
             delayMs = clampInt(delayMs, 0, 1000);
+            humanizeMs = clampInt(humanizeMs, 0, Humanize.MAX_JITTER_MS);
         }
     }
 
     private enum State { IDLE, PEARL_SELECTED, THROWN }
 
     public final Settings settings = new Settings();
+    /** Source of the Humanize Delay jitter; tests replace it. */
+    public RandomGenerator random = ThreadLocalRandom.current();
     private State state = State.IDLE;
     private boolean keyDown;
     private boolean pendingTrigger;
@@ -70,7 +77,7 @@ public final class KeyPearlModule extends AbstractMiscModule {
                     }
                     game.useMainHand();
                     state = State.THROWN;
-                    nextAt = nowMs + settings.delayMs;
+                    nextAt = nowMs + Humanize.delayMs(settings.delayMs, settings.humanizeMs, random);
                     info("pearl thrown");
                 }
                 case THROWN -> {
@@ -98,7 +105,7 @@ public final class KeyPearlModule extends AbstractMiscModule {
         originalSlot = game.selectedSlot();
         if (originalSlot != pearlSlot) {
             game.selectSlot(pearlSlot);
-            nextAt = nowMs + settings.delayMs;
+            nextAt = nowMs + Humanize.delayMs(settings.delayMs, settings.humanizeMs, random);
         } else {
             nextAt = nowMs;
         }
