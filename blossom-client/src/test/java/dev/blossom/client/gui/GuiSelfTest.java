@@ -817,9 +817,9 @@ public final class GuiSelfTest {
         ns.set(dev.blossom.client.gui.layout.NumberText.parse("4,3").getAsDouble());
         check(ns.value() == 4.5, "a typed module value snaps to the step: " + ns.value());
 
-        // the 18 premium themes (17 rows from premium_themes.xlsx plus Midnight Noel)
+        // the 18 premium themes
         List<AccentTheme> prem = dev.blossom.client.gui.theme.PremiumThemes.ALL;
-        check(prem.size() == 18, "18 premium themes");
+        check(prem.size() == 18, "18 themes from premium_themes.xlsx");
         java.util.Set<String> ids = new java.util.HashSet<>();
         ids.add(BlossomTheme.THEME.id());
         Properties en = new Properties(), ru = new Properties(), de = new Properties();

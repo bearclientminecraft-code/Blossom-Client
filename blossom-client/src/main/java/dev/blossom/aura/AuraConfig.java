@@ -1,6 +1,7 @@
 package dev.blossom.aura;
 
-import dev.blossom.aura.rotation.AuraRotationSettings;
+import dev.blossom.aura.nursultan.LegitSettings;
+import dev.blossom.aura.nursultan.NRotationType;
 import dev.blossom.client.gui.module.Module;
 import dev.blossom.client.gui.module.ModuleCategory;
 import dev.blossom.client.gui.module.setting.BooleanSetting;
@@ -14,102 +15,93 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * Settings of the Aura module. Option and setting ids match [A-Za-z0-9_-]+ (Setting.ID_PATTERN). Every field of
- * {@link AuraRotationSettings} is a setting here and takes its default from a fresh {@code AuraRotationSettings}, so the
- * defaults live in one place; {@link #applyTo} copies the current values into the controller's settings once per tick.
- *
- * <p>The GUI has no conditional rows ({@link Module} takes a fixed list), so CPS Min / CPS Max are always listed and only
- * used in the 1.8 attack mode. Rotation Correction is listed because its field exists, but nothing consumes it (no input
- * hook in the project): it does nothing.
+ * Settings of the Aura module, taken from Nursultan's AttackAura constructor (names, defaults, bounds, enum order).
+ * The 26 original settings keep their order. Multi-select settings are one BooleanSetting per option (the GUI has no
+ * multi-select). Settings whose consumer lives in classes that were not analysed (ah, at, pO, pU) are listed so saved
+ * profiles and the GUI match the original, and are labelled "(not ported)": they have no effect.
+ * Option and setting ids match [A-Za-z0-9_-]+ (Setting.ID_PATTERN). The activate key is Blossom's own.
  */
-final class AuraConfig {
-    static final String ROT_SNAP = "grim_snap", ROT_FOCUS = "grim_focus";
-    static final String TARGET_FREE = "free", TARGET_FOCUSED = "focused";
-    static final String ATTACK_MODERN = "modern", ATTACK_LEGACY = "legacy";
-    static final String ESP_SOUL = "soul", ESP_NONE = "none";
+final class AuraConfig implements LegitSettings {
+    static final String ESP_CIRCLE = "circle", ESP_SPIRITS = "spirits", ESP_SQUARE = "square", ESP_NONE = "none";
+    static final String PRIO_DISTANCE = "distance", PRIO_HEALTH = "health", PRIO_FOV = "fov", PRIO_ARMOR = "armor", PRIO_SMART = "smart";
 
-    private static final AuraRotationSettings D = new AuraRotationSettings();
-
-    // ---- the settings asked for
     final KeySetting key = new KeySetting("activate_key", "Activate Key", KeySetting.NONE);
-    final ModeSetting rotation = mode("rotation", "Rotation", D.mode == AuraRotationSettings.Mode.GRIM_FOCUS ? ROT_FOCUS : ROT_SNAP,
-        opt(ROT_SNAP, "GrimAC Snap"), opt(ROT_FOCUS, "GrimAC Focus"));
-    final ModeSetting targetMode = mode("target_mode", "Target Mode", TARGET_FREE,
-        opt(TARGET_FREE, "Free"), opt(TARGET_FOCUSED, "Focused"));
-    final ModeSetting priority = mode("target_priority", "Target Priority", AuraPriority.DISTANCE.id(),
-        opt(AuraPriority.DISTANCE.id(), "Distance"), opt(AuraPriority.HEALTH.id(), "Health"),
-        opt(AuraPriority.ARMOR.id(), "Armor"), opt(AuraPriority.ANGLE.id(), "Angle"));
-    final BooleanSetting fovEnabled = flag("fov_enabled", "FOV Filter", D.fovEnabled);
-    final NumberSetting fov = num("fov", "FOV", D.fov, 1, 360, 1);
-    final NumberSetting range = num("attack_range", "Attack Range", 3.0, 1.0, 6.0, 0.1);
 
+    // 0 targets (multi-select: PLAYERS, MOBS, VILLAGERS, INVISIBLE, NAKED; default PLAYERS, INVISIBLE, NAKED)
     final BooleanSetting players = flag("target_players", "Players", true);
-    final BooleanSetting invisiblePlayers = flag("target_invisible", "Invisible Players", false);
-    final BooleanSetting mobs = flag("target_mobs", "Mobs", true);
-    final BooleanSetting animals = flag("target_animals", "Animals", false);
-    final BooleanSetting nakedPlayers = flag("target_naked", "Naked Players", true);
-    final BooleanSetting npcs = flag("target_npcs", "NPCs", false);
+    final BooleanSetting mobs = flag("target_mobs", "Mobs", false);
     final BooleanSetting villagers = flag("target_villagers", "Villagers", false);
-
-    final ModeSetting attackMode = mode("attack_mode", "Attack Mode", ATTACK_MODERN,
-        opt(ATTACK_MODERN, "1.21"), opt(ATTACK_LEGACY, "1.8"));
-    final NumberSetting cpsMin = num("cps_min", "CPS Min (1.8 only)", 8, 1, 20, 1);
-    final NumberSetting cpsMax = num("cps_max", "CPS Max (1.8 only)", 12, 1, 20, 1);
-    final BooleanSetting onlyCriticals = flag("only_criticals", "Only Criticals", false);
-    final BooleanSetting weaponOnly = flag("weapon_only", "Weapon Only", true);
-    final BooleanSetting throughWalls = flag("through_walls", "Through Walls", false);
-    final BooleanSetting botCheck = flag("bot_check", "Bot Check", false);
-    final ModeSetting targetEsp = mode("target_esp", "Target ESP", ESP_SOUL, opt(ESP_SOUL, "Soul"), opt(ESP_NONE, "None"));
-    final BooleanSetting weaponCheck = flag("weapon_check", "Weapon Check", false);
-    final BooleanSetting disableOnDeath = flag("disable_on_death", "Disable On Death", true);
-    final BooleanSetting stopWhileEating = flag("stop_while_eating", "Stop While Eating", true);
-
-    // ---- AuraRotationSettings fields
-    final NumberSetting rotationSpeed = num("rotation_speed", "Rotation Speed", D.rotationSpeed, 1, 360, 1);
-    final NumberSetting rotationSmoothing = num("rotation_smoothing", "Rotation Smoothing", D.rotationSmoothing, 0, 0.95, 0.05);
-    final BooleanSetting visualRotation = flag("visual_rotation", "Visual Rotation", D.visualRotation);
-    final BooleanSetting rotationCorrection = flag("rotation_correction", "Rotation Correction (not implemented)", D.rotationCorrection);
-    final BooleanSetting gcdFix = flag("gcd_fix", "GCD Fix", D.gcdFix);
-    final BooleanSetting returnRotation = flag("return_rotation", "Return Rotation", D.returnRotation);
-    final NumberSetting returnSpeed = num("return_speed", "Return Speed", D.returnSpeed, 1, 360, 1);
-    final NumberSetting focusStrength = num("focus_strength", "Focus Strength", D.focusStrength, 0.01, 1, 0.01);
-    final NumberSetting targetTracking = num("target_tracking", "Target Tracking", D.targetTracking, 0, 1, 0.01);
-    final NumberSetting focusTransition = num("focus_transition", "Focus Transition (ticks)", D.focusTransition, 0, 40, 0.5);
-    final NumberSetting hitboxJitter = num("hitbox_jitter", "Hitbox Jitter", D.hitboxJitter, 0, 1, 0.05);
+    final BooleanSetting invisible = flag("target_invisible", "Invisible", true);
+    final BooleanSetting naked = flag("target_naked", "Naked", true);
+    // 1 priorityBy (default SMART)
+    final ModeSetting priority = mode("priority_by", "Priority By", PRIO_SMART,
+        opt(PRIO_DISTANCE, "Distance"), opt(PRIO_HEALTH, "Health"), opt(PRIO_FOV, "FOV"), opt(PRIO_ARMOR, "Armor"),
+        opt(PRIO_SMART, "Smart"));
+    // 2 aimType (default GRIM)
+    final ModeSetting aimType = mode("aim_type", "Aim Type", NRotationType.GRIM.id,
+        opt(NRotationType.GRIM.id, "Grim"), opt(NRotationType.HOLYWORLD.id, "HolyWorld"), opt(NRotationType.MATRIX.id, "Matrix"),
+        opt(NRotationType.LEGIT.id, "Legit"), opt(NRotationType.SPOOKY.id, "Spooky (not ported)"),
+        opt(NRotationType.LEGIT_SNAP.id, "Legit Snap"), opt(NRotationType.FUNTIME_SNAP.id, "Funtime Snap"));
+    // 3 movementCorrection (FREE, FOLLOW, FOCUSED; default FREE)
+    final ModeSetting movementCorrection = mode("movement_correction", "Movement Correction (not ported)", "free",
+        opt("free", "Free"), opt("follow", "Follow"), opt("focused", "Focused"));
+    // 4 showTarget (Target ESP; default SPIRITS)
+    final ModeSetting showTarget = mode("show_target", "Show Target", ESP_SPIRITS,
+        opt(ESP_CIRCLE, "Circle"), opt(ESP_SPIRITS, "Spirits"), opt(ESP_SQUARE, "Square"), opt(ESP_NONE, "None"));
+    // 5 sprint (LEGIT, FUNTIME, FAST; default LEGIT)
+    final ModeSetting sprint = mode("sprint", "Sprint (Legit: not ported)", "legit",
+        opt("legit", "Legit"), opt("funtime", "Funtime"), opt("fast", "Fast"));
+    // 6 dontAttackIf (multi-select: CONTAINER_OPEN, ELYTRA_FLYING, EATING)
+    final BooleanSetting dontContainer = flag("dont_attack_container", "Don't Attack: Container Open", false);
+    final BooleanSetting dontElytra = flag("dont_attack_elytra", "Don't Attack: Elytra Flying", false);
+    final BooleanSetting dontEating = flag("dont_attack_eating", "Don't Attack: Eating", false);
+    // 7..16
+    final NumberSetting attackRadius = num("attack_radius", "Attack Radius", 3.0, 2.5, 6.0, 0.1);
+    final NumberSetting detectionRadius = num("detection_radius", "Detection Radius (no consumer found)", 1.0, 0.0, 3.0, 0.1);
+    final NumberSetting yawSpeed = num("yaw_speed", "Yaw Speed (Legit)", 0.9, 0.1, 0.9, 0.05);
+    final NumberSetting yawSpeedClamp = num("yaw_speed_clamp", "Yaw Speed Clamp (Legit)", 20, 10, 40, 5);
+    final NumberSetting randomStrength = num("random_strength", "Random Strength (Legit)", 1.0, 0.0, 3.0, 0.1);
+    final BooleanSetting rotatePitch = flag("rotate_pitch", "Rotate Pitch (Legit)", false);
+    final NumberSetting pitchSpeed = num("pitch_speed", "Pitch Speed (Legit)", 0.05, 0.01, 0.2, 0.01);
+    final NumberSetting pitchSpeedClamp = num("pitch_speed_clamp", "Pitch Speed Clamp (Legit)", 2, 1, 10, 1);
+    final BooleanSetting normalizeInput = flag("normalize_input", "Normalize Input (Legit)", true);
+    final BooleanSetting snapOnHit = flag("snap_on_hit", "Snap On Hit (Legit)", false);
+    // 17 showFov, 18 renderColor (FOV circle of the original az handler; its renderer is not ported)
+    final BooleanSetting showFov = flag("show_fov", "Show FOV (not ported)", true);
+    final NumberSetting renderColor = num("render_color", "Render Color (not ported)", 255, 0, 255, 1);
+    // 19..25
+    final BooleanSetting attackOnlyWithWeapon = flag("attack_only_with_weapon", "Attack Only With Weapon", false);
+    final BooleanSetting attackCritsOnly = flag("attack_crits_only", "Attack Crits Only", true);
+    final BooleanSetting onlyWhileSpaceHolding = flag("only_while_space_holding", "Only While Space Holding (no effect in original)", false);
+    final BooleanSetting increaseCritAccuracy = flag("increase_crit_accuracy", "Increase Crit Accuracy (not ported)", false);
+    final BooleanSetting attackThroughWalls = flag("attack_through_walls", "Attack Through Walls", false);
+    final ModeSetting bypassThroughWalls = mode("bypass_through_walls", "Bypass Through Walls (not ported)", "none",
+        opt("none", "None"), opt("funtime", "Funtime"), opt("reallyworld", "ReallyWorld"));
+    final BooleanSetting autoBreakEnemyShield = flag("auto_break_enemy_shield", "Auto Break Enemy Shield (no effect in original)", true);
 
     Module build(Consumer<Boolean> onToggle) {
         List<Setting<?>> all = new ArrayList<>(List.<Setting<?>>of(
-            key, rotation, targetMode, priority, fovEnabled, fov, range,
-            players, invisiblePlayers, mobs, animals, nakedPlayers, npcs, villagers,
-            attackMode, cpsMin, cpsMax, onlyCriticals, weaponOnly, throughWalls, botCheck,
-            targetEsp, weaponCheck, disableOnDeath, stopWhileEating));
-        all.addAll(List.<Setting<?>>of(
-            rotationSpeed, rotationSmoothing, visualRotation, rotationCorrection, gcdFix,
-            returnRotation, returnSpeed, focusStrength, targetTracking, focusTransition, hitboxJitter));
+            key, players, mobs, villagers, invisible, naked, priority, aimType, movementCorrection, showTarget, sprint,
+            dontContainer, dontElytra, dontEating, attackRadius, detectionRadius, yawSpeed, yawSpeedClamp, randomStrength,
+            rotatePitch, pitchSpeed, pitchSpeedClamp, normalizeInput, snapOnHit, showFov, renderColor,
+            attackOnlyWithWeapon, attackCritsOnly, onlyWhileSpaceHolding, increaseCritAccuracy, attackThroughWalls,
+            bypassThroughWalls, autoBreakEnemyShield));
         return new Module("aura", "Aura",
-            "Picks a target, aims with GrimAC Snap or Focus through the silent rotation, and attacks.",
+            "Nursultan AttackAura: seven rotation algorithms (Spooky is not ported), target priority, Target ESP.",
             ModuleCategory.COMBAT, all, onToggle);
     }
 
-    /** Copies the current GUI values into the rotation controller's settings (the controller clamps them again). */
-    void applyTo(AuraRotationSettings s) {
-        s.mode = ROT_FOCUS.equals(rotation.get()) ? AuraRotationSettings.Mode.GRIM_FOCUS : AuraRotationSettings.Mode.GRIM_SNAP;
-        s.rotationSpeed = rotationSpeed.get().floatValue();
-        s.rotationSmoothing = rotationSmoothing.get().floatValue();
-        s.visualRotation = visualRotation.value();
-        s.rotationCorrection = rotationCorrection.value();   // stored only; RotationResult.correctMovement is never acted on
-        s.gcdFix = gcdFix.value();
-        s.returnRotation = returnRotation.value();
-        s.returnSpeed = returnSpeed.get().floatValue();
-        s.focusStrength = focusStrength.get().floatValue();
-        s.targetTracking = targetTracking.get().floatValue();
-        s.focusTransition = focusTransition.get().floatValue();
-        s.hitboxJitter = hitboxJitter.get().floatValue();
-        s.fovEnabled = fovEnabled.value();
-        s.fov = fov.get().floatValue();
-    }
+    NRotationType rotationType() { return NRotationType.byId(aimType.get(), NRotationType.GRIM); }
 
-    boolean legacy() { return ATTACK_LEGACY.equals(attackMode.get()); }
+    // ---- LegitSettings
+    @Override public boolean snapOnHit() { return snapOnHit.value(); }
+    @Override public boolean normalizeInput() { return normalizeInput.value(); }
+    @Override public float yawSpeed() { return yawSpeed.get().floatValue(); }
+    @Override public float yawSpeedClamp() { return yawSpeedClamp.get().floatValue(); }
+    @Override public float randomStrength() { return randomStrength.get().floatValue(); }
+    @Override public boolean rotatePitch() { return rotatePitch.value(); }
+    @Override public float pitchSpeed() { return pitchSpeed.get().floatValue(); }
+    @Override public float pitchSpeedClamp() { return pitchSpeedClamp.get().floatValue(); }
 
     private static ModeSetting.Option opt(String id, String label) { return new ModeSetting.Option(id, label); }
 

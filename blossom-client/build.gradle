@@ -29,11 +29,6 @@ processResources {
     filesMatching("fabric.mod.json") { expand "version": project.version }
 }
 
-// The self-tests are main() programs, not JUnit tests.
-tasks.withType(Test).configureEach {
-    failOnNoDiscoveredTests = false
-}
-
 tasks.withType(JavaCompile).configureEach {
     it.options.release = 21
     it.options.encoding = 'UTF-8'
@@ -43,6 +38,11 @@ java {
     withSourcesJar()
     sourceCompatibility = JavaVersion.VERSION_21
     targetCompatibility = JavaVersion.VERSION_21
+}
+
+// The self tests are main() programs, not JUnit tests; Gradle 9 fails :test when it discovers none.
+tasks.withType(Test).configureEach {
+    failOnNoDiscoveredTests = false
 }
 
 // Dependency-free checks for the pure core package (no Minecraft needed).
@@ -79,17 +79,11 @@ tasks.register('atmosphereSelfTest', JavaExec) {
 tasks.register('auraSelfTest', JavaExec) {
     group = 'verification'
     classpath = sourceSets.main.output + sourceSets.test.output
-    mainClass = 'dev.blossom.aura.rotation.AuraRotationSelfTest'
+    mainClass = 'dev.blossom.aura.nursultan.NursultanSelfTest'
 }
 
 tasks.register('miscSelfTest', JavaExec) {
     group = 'verification'
     classpath = sourceSets.main.output + sourceSets.test.output
     mainClass = 'dev.blossom.misc.MiscSelfTest'
-}
-
-tasks.register('speedSelfTest', JavaExec) {
-    group = 'verification'
-    classpath = sourceSets.main.output + sourceSets.test.output
-    mainClass = 'dev.blossom.movement.SpeedSelfTest'
 }

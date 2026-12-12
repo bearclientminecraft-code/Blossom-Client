@@ -26,7 +26,7 @@ import java.util.List;
  * .interactItem(PlayerEntity, Hand)} returning {@code ActionResult} with {@code isAccepted()}, {@code Items.WIND_CHARGE},
  * {@code RaycastContext(Vec3d, Vec3d, ShapeType, FluidHandling, Entity)}. The inventory calls
  * ({@code getSelectedSlot}/{@code setSelectedSlot}/{@code getStack}) and {@code setYaw}/{@code setPitch} are the same ones
- * the combat package already uses. {@link #setRotation} also writes {@code Entity.lastYaw} / {@code lastPitch} (UNVERIFIED
+ * the combat package already uses. {@link #setRotation} also writes {@code Entity.prevYaw} / {@code prevPitch} (UNVERIFIED
  * names; if they differ in 1.21.11 yarn, rename them there; the fallback is {@code changeLookDirection(dx, dy)}).
  */
 public final class MinecraftGameAdapter implements GameAdapter {

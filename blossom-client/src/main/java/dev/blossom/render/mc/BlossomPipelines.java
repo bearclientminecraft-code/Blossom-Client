@@ -1,6 +1,8 @@
 package dev.blossom.render.mc;
 
 import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.platform.DestFactor;
+import com.mojang.blaze3d.platform.SourceFactor;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.DepthTestFunction;
 import net.minecraft.client.gl.UniformType;
@@ -98,6 +100,42 @@ public final class BlossomPipelines {
                 .withVertexFormat(VertexFormats.EMPTY, VertexFormat.DrawMode.TRIANGLES)
                 .build());
     }
+
+    /**
+     * Nursultan Target ESP blending: glBlendFunc(SRC_ALPHA, ONE), no depth test, no culling. UNVERIFIED for 1.21.11:
+     * {@code new BlendFunction(SourceFactor, DestFactor)}, {@code SourceFactor.SRC_ALPHA}, {@code DestFactor.ONE}.
+     */
+    private static final BlendFunction ADDITIVE = new BlendFunction(SourceFactor.SRC_ALPHA, DestFactor.ONE);
+
+    /** Additive colored quads (Circle ESP). */
+    public static final RenderPipeline WORLD_ADD_COLOR = (
+        guiBase()
+            .withLocation(id("pipeline/world_add_color"))
+            .withVertexShader(Identifier.ofVanilla("core/position_color"))
+            .withFragmentShader(Identifier.ofVanilla("core/position_color"))
+            .withBlend(ADDITIVE)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withCull(false)
+            .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
+            .build());
+
+    /**
+     * Additive textured quads (Spirits and Square sprites). UNVERIFIED for 1.21.11: the vanilla {@code core/position_tex_color}
+     * shader id, {@code VertexFormats.POSITION_TEXTURE_COLOR} and {@code RenderPipeline.Builder.withSampler("Sampler0")}.
+     */
+    public static final RenderPipeline WORLD_ADD_TEX = (
+        guiBase()
+            .withLocation(id("pipeline/world_add_tex"))
+            .withVertexShader(Identifier.ofVanilla("core/position_tex_color"))
+            .withFragmentShader(Identifier.ofVanilla("core/position_tex_color"))
+            .withSampler("Sampler0")
+            .withBlend(ADDITIVE)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withCull(false)
+            .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+            .build());
 
     private static RenderPipeline worldQuads(String name, DepthTestFunction depth) {
         return (
