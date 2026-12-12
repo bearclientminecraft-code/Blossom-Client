@@ -12,7 +12,8 @@
       "dev.blossom.visuals.VisualsEntrypoint",
       "dev.blossom.combat.CombatEntrypoint",
       "dev.blossom.aura.AuraEntrypoint",
-      "dev.blossom.misc.MiscEntrypoint"
+      "dev.blossom.misc.MiscEntrypoint",
+      "dev.blossom.movement.MovementEntrypoint"
     ]
   },
   "accessWidener": "blossom_render.accesswidener",

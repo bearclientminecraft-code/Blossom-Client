@@ -29,7 +29,7 @@ processResources {
     filesMatching("fabric.mod.json") { expand "version": project.version }
 }
 
-// The checks are main() programs run by the *SelfTest tasks; nothing is discovered as a JUnit test.
+// The self-tests are main() programs, not JUnit tests.
 tasks.withType(Test).configureEach {
     failOnNoDiscoveredTests = false
 }
@@ -86,4 +86,10 @@ tasks.register('miscSelfTest', JavaExec) {
     group = 'verification'
     classpath = sourceSets.main.output + sourceSets.test.output
     mainClass = 'dev.blossom.misc.MiscSelfTest'
+}
+
+tasks.register('speedSelfTest', JavaExec) {
+    group = 'verification'
+    classpath = sourceSets.main.output + sourceSets.test.output
+    mainClass = 'dev.blossom.movement.SpeedSelfTest'
 }

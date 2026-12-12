@@ -16,8 +16,8 @@ public final class HookStatus {
         HOOKS.put("time", "Ambience: Time Set (ClientWorld.Properties.getTimeOfDay)");
         HOOKS.put("sky", "Ambience: Custom Sky (WorldRenderEvents.END_MAIN)");
         HOOKS.put("fog", "Custom Fog / Ambience fog tint (FogRenderer.applyFog)");
-        HOOKS.put("atmo_sky", "Atmosphere: Sky (SkyRendering.updateRenderState -> SkyRenderState.skyColor)");
-        HOOKS.put("atmo_clouds", "Atmosphere: Sky, clouds (CloudRenderer.renderClouds(int color, ...))");
+        HOOKS.put("atmo_sky", "Atmosphere: Sky (SkyRendering.updateRenderState -> SkyRenderState.skyColor; 1.21.11)");
+        HOOKS.put("atmo_clouds", "Atmosphere: Sky, clouds (CloudRenderer.renderClouds colour; 1.21.11)");
         HOOKS.put("atmo_overlay", "Atmosphere: Lighting and World overlay (InGameHud.render, head)");
         HOOKS.put("overlay", "Block Overlay: drawing (WorldRenderEvents.END_MAIN)");
         HOOKS.put("outline", "Block Overlay: hide vanilla outline (WorldRenderer.renderTargetBlockOutline)");

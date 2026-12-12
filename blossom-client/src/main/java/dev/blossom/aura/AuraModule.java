@@ -1,74 +1,113 @@
 package dev.blossom.aura;
 
-import dev.blossom.aura.nursultan.AuraSettings;
-import dev.blossom.aura.nursultan.NursGlue;
-import dev.blossom.aura.nursultan.core.GameAccess;
-import dev.blossom.aura.nursultan.core.NursPlayer;
-import dev.blossom.aura.nursultan.core.NursTarget;
-import dev.blossom.aura.nursultan.core.NursVec3;
-import dev.blossom.aura.nursultan.core.RotValue;
-import dev.blossom.aura.nursultan.rotation.NursCtx;
-import dev.blossom.aura.nursultan.rotation.RotationModes;
-import dev.blossom.aura.nursultan.rotation.RotationProvider;
+import dev.blossom.aura.rotation.AuraRotationController;
+import dev.blossom.aura.rotation.AuraRotationSettings;
+import dev.blossom.aura.rotation.FovFilter;
+import dev.blossom.aura.rotation.Rotation;
+import dev.blossom.aura.rotation.RotationMath;
+import dev.blossom.aura.rotation.RotationResult;
 import dev.blossom.client.gui.GuiLog;
 import dev.blossom.client.gui.module.Module;
 import dev.blossom.client.gui.screen.RawInput;
 import dev.blossom.combat.CombatEntrypoint;
+import dev.blossom.combat.math.AimMath;
+import dev.blossom.combat.math.AimMath.V3;
 import dev.blossom.combat.rotation.RotationManager;
 import dev.blossom.visuals.Visuals;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.world.ClientWorld;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.decoration.ArmorStandEntity;
+import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.entity.mob.Monster;
+import net.minecraft.entity.passive.AnimalEntity;
+import net.minecraft.entity.passive.MerchantEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.util.Hand;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 
+import java.util.Optional;
+import java.util.Random;
+
 /**
- * Aura (Combat tab) — full replacement by the Nursultan AttackAura port. One client tick, two halves:
- *
+ * Aura (Combat tab). One client tick, two halves, run by {@link AuraEntrypoint}:
  * <ol>
- *   <li>{@link #preTick} (START_CLIENT_TICK): snapshot player/target, pick the target
- *       (targets/priorityBy/detectionRadius settings), compute the rotation via the selected
- *       {@link RotationModes} provider, quantize it onto the mouse grid when the result carries the GCD flag
- *       (normalizeInput, port of cg.m_static(true) + sV) and hand it to {@code RotationManager.planSilent}.</li>
- *   <li>The vanilla player tick sends the movement packet carrying the planned (silent) rotation.</li>
- *   <li>{@link #postTick} (END_CLIENT_TICK): attack when the planned rotation really went out and points into
- *       the target hitbox within attackRadius; sprint-reset and shield-break run here (aQ/autoBreakEnemyShield).</li>
+ *   <li>{@link #preTick} (START_CLIENT_TICK, after {@code CombatController.preTick}): picks the target, asks
+ *       {@code AuraRotationController.aimRotation} for the aim rotation, then {@code tick(playerReal, toTarget, attackReady,
+ *       sensitivity)} and hands the result to {@code AuraRotationBridge.applySilent}.</li>
+ *   <li>The vanilla player tick sends the movement packet that carries the planned rotation.</li>
+ *   <li>{@link #postTick} (END_CLIENT_TICK, before {@code CombatController.postTick}, which clears the rotation plan):
+ *       attacks only if the planned rotation was really sent and the sent rotation points at the target's hitbox.</li>
  * </ol>
  *
- * <p>Not implemented (needs hooks this project does not have, marked inert in the GUI):
- * <ul>
- *   <li>movementCorrection (FREE/FOLLOW/FOCUSED) — needs a movement-input hook (Blossom has none, same as the
- *       previous Rotation Correction).</li>
- *   <li>increaseCritAccuracy — Nursultan holds outgoing packets for 80 ms (aH queue); Blossom has no outgoing
- *       packet hook.</li>
- *   <li>bypassThroughWalls (NONE/FUNTIME/REALLYWORLD) — packet-level wall-hit bypass modes; needs an outgoing
- *       packet hook. attackThroughWalls itself works (it only removes the client-side line-of-sight check).</li>
- * </ul>
+ * <p>Conflict with Auto Mace / Auto Stun Slam: {@link RotationManager} holds one plan per tick and those modules also
+ * attack. They have priority: when {@link CombatEntrypoint#combatBusy()} is true in this tick (a mace / stun plan, a
+ * pending stun follow-up or weapon return, or Spear Swap owning the hotbar) Aura does nothing in that tick (no plan, no
+ * attack) and resets its rotation state, so there is never a second {@code planSilent} or a second attack.
+ *
+ * <p>The controller is ticked every armed tick even without a target, because the rotation modes use those ticks to glide
+ * back to the real rotation. The controller is reset on disable, on world change / respawn (the player or world instance
+ * changed), on death, when the game is not playable (screen open, paused, unfocused) and after a tick fault.
+ *
+ * <p>Not implemented: Rotation Correction ({@code RotationResult.correctMovement}); the project has no movement-input hook.
+ *
+ * <p>UNVERIFIED yarn names for 1.21.11 (compile errors here are name drift, not logic): {@code Monster},
+ * {@code MerchantEntity}, {@code AnimalEntity}, {@code ClientPlayNetworkHandler.getPlayerListEntry(UUID)},
+ * {@code LivingEntity.getArmor/getAbsorptionAmount/getEquippedStack/getMainHandStack/getOffHandStack},
+ * {@code ItemTags.SWORDS}, {@code Registries.ITEM.getId}, {@code PlayerEntity.isOnGround/isClimbing/isTouchingWater/
+ * hasVehicle/isSprinting/hasStatusEffect}, {@code StatusEffects.BLINDNESS}, {@code ClientWorld.getEntityById/getPlayers},
+ * {@code Entity.getUuid/getId/isInvisible}. Already used elsewhere in this project: {@code getAttackCooldownProgress},
+ * {@code canSee}, {@code getEntitiesByClass}, {@code getEyePos}, {@code attackEntity}, {@code swingHand}, {@code ItemTags.AXES}.
  */
 public final class AuraModule {
+    /** The rotation starts this many ticks before the attack cooldown ends (RotationInput.attackReady: 2-3 ticks). */
+    static final float LEAD_TICKS = 3f;
+    /** Same lead for the 1.8 mode, as time until the next scheduled click (2 ticks). */
+    static final long LEAD_NANOS = 100_000_000L;
+    /** The sent rotation must hit the hitbox shrunk by this much on every side. */
     private static final double HIT_MARGIN = 0.02;
+
+    private enum Kind { PLAYER, NPC, VILLAGER, ANIMAL, MOB, OTHER }
+
+    private record Pending(ClientPlayerEntity player, LivingEntity target, RotationResult result, boolean planned) {}
 
     private final AuraConfig cfg = new AuraConfig();
     public final Module module = cfg.build(this::onToggle);
-    private final NursGlue glue = NursGlue.INSTANCE;
-    private final GameAccess game = glue;
 
-    private LivingEntity lockedTarget;
-    private RotValue lastRotation;
+    private final AuraRotationSettings rotationSettings = new AuraRotationSettings();
+    private final AuraRotationController controller = new AuraRotationController(rotationSettings);
+    private final CpsClock cps = new CpsClock(new Random());
+    private final RotationManager rotations = RotationManager.INSTANCE;
+
+    private ClientPlayerEntity lastPlayer;
+    private ClientWorld lastWorld;
+    private int lockedId = -1;
+    private Pending pending;
     private boolean faultLogged;
-    private int axeRestoreSlot = -1;
+    private boolean silentWarned;
+    private int silentSkips;
+
+    /** Rotation planned but not applied by the movement-packet hook (0 on a healthy install). */
+    public int silentSkips() { return silentSkips; }
 
     private void onToggle(boolean enabled) {
-        resetState();
+        resetState();   // on enable too: start from a clean state
     }
 
-    public void resetState() {
-        lockedTarget = null;
-        lastRotation = null;
-        glue.ticksSinceAttack = 20;
-        // was: the per-mode reset of the original (pj states); the only stateful mode here is Spooky
-        RotationModes.resetSpooky();
+    private void resetState() {
+        controller.reset();
+        cps.reset();
+        lockedId = -1;
+        pending = null;
     }
 
     // ---------------------------------------------------------------- first half (START_CLIENT_TICK)
@@ -77,243 +116,137 @@ public final class AuraModule {
         try {
             before(client);
         } catch (RuntimeException e) {
-            resetState();
-            if (!faultLogged) {
-                faultLogged = true;
-                GuiLog.warn("Aura tick failed (logged once, Aura state was reset): " + e);
-            }
+            fault(e);
         }
     }
 
     private void before(MinecraftClient client) {
+        pending = null;
         ClientPlayerEntity player = client.player;
-        if (player == null || client.world == null || !module.enabled()) {
-            lastRotation = null;
-            return;
+        ClientWorld world = client.world;
+        if (player != lastPlayer || world != lastWorld) {   // world change, respawn, disconnect
+            resetState();
+            lastPlayer = player;
+            lastWorld = world;
         }
-        if (CombatEntrypoint.combatBusy()) {
-            lastRotation = null;
-            return;
-        }
+        if (player == null || world == null || !module.enabled()) return;
         if (!player.isAlive()) {
             resetState();
             if (cfg.disableOnDeath.value()) module.setEnabled(false);
             return;
         }
         if (!playable(client)) {
-            lastRotation = null;
+            resetState();
             return;
         }
+        if (CombatEntrypoint.combatBusy()) {   // Auto Mace / Auto Stun Slam / Spear Swap own this tick
+            controller.reset();
+            return;
+        }
+        cfg.applyTo(rotationSettings);
 
         boolean armed = (!cfg.key.bound() || RawInput.keyDown(cfg.key.key()))
-            && !(cfg.stopWhileEating.value() && player.isUsingItem())
-            && !(cfg.onlyWhileSpaceHolding.value() && !player.isJumping());
-        AuraSettings s = cfg.snapshot();
-        NursPlayer p = glue.snapshotPlayer(client, player.isJumping());
-        if (p == null) return;
-        glue.ticksSinceAttack++;
+            && !(cfg.stopWhileEating.value() && eating(player));
+        LivingEntity target = armed ? selectTarget(client, player) : null;
 
-        NursTarget target = null;
-        if (armed && dontAttackAllowed(client, player)) {
-            target = selectTarget(client, player, s, p);
-        }
-        lockedTarget = (LivingEntity) (client.world != null && target != null
-            ? client.world.getEntityById(target.id()) : null);
-
-        if (target == null) {
-            // was: pj.m_super(uy, f) with no target — glide back / keep current
-            lastRotation = null;
-            return;
-        }
-
-        NursCtx ctx = new NursCtx(p, game, s);
-        RotationProvider mode = RotationModes.byId(s.aimType()).provider(ctx);
-        mode.onTick(ctx, target, s.attackRadius());
-        boolean attacking = attackReady(client, player, target, s);
-        RotValue result = mode.compute(ctx, target, attacking, s.attackRadius(), lastRotation);
-        if (result == null) {
-            lastRotation = null;
-            return;
-        }
-        // was: cg.m_protected()/m_super() with gcd flag → sV quantization onto the mouse grid
-        if (result.gcd) {
-            result = new RotValue(
-                NursGlueMath.gcdQuantize(player.getYaw(), result.yaw, p.sensitivity()),
-                NursGlueMath.gcdQuantize(player.getYaw(), result.pitch, p.sensitivity()),
-                result.flagA, result.flagB, result.flagC, true);
-        }
-        lastRotation = result;
-        boolean planned = applySilent(player, result);
-        if (!planned) {
-            lastRotation = null;
-        }
+        Vec3d eye = player.getEyePos();
+        Rotation toTarget = null;
         if (target != null) {
-            LivingEntity t = (LivingEntity) client.world.getEntityById(target.id());
-            if (t != null) Visuals.targetEsp().setCombatTarget(t);
+            Box b = target.getBoundingBox();
+            toTarget = controller.aimRotation(target.getId(), eye.x, eye.y, eye.z, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
+        }
+        boolean ready = toTarget != null && attackSoon(player, System.nanoTime());
+        Optional<RotationResult> result = controller.tick(AuraRotationBridge.real(player), toTarget, ready,
+            AuraRotationBridge.sensitivity(client));
+
+        boolean planned = result.isPresent() && AuraRotationBridge.applySilent(player, result.get());
+        if (target != null) {
+            if (!AuraConfig.ESP_NONE.equals(cfg.targetEsp.get())) Visuals.targetEsp().setCombatTarget(target);
+            pending = new Pending(player, target, result.orElse(null), planned);
         }
     }
 
     // ---------------------------------------------------------------- second half (END_CLIENT_TICK)
 
     public void postTick(MinecraftClient client) {
+        Pending p = pending;
+        pending = null;
+        if (p == null) return;
         try {
-            after(client);
+            attack(client, p);
         } catch (RuntimeException e) {
-            resetState();
-            if (!faultLogged) {
-                faultLogged = true;
-                GuiLog.warn("Aura attack tick failed (logged once): " + e);
-            }
+            fault(e);
         }
     }
 
-    private void after(MinecraftClient client) {
+    private void attack(MinecraftClient client, Pending p) {
         ClientPlayerEntity player = client.player;
-        LivingEntity target = lockedTarget;
-        lockedTarget = null;
-        RotValue sent = lastRotation;
-        lastRotation = null;
-        if (player == null || client.world == null || !module.enabled() || target == null || sent == null) return;
-        if (!player.isAlive() || !target.isAlive() || target.isRemoved()) return;
-        if (!playable(client) || client.interactionManager == null) return;
-        if (!RotationManager.INSTANCE.applied(player)) return;   // the planned rotation did not go out
+        LivingEntity target = p.target();
+        if (player != p.player() || !module.enabled() || !playable(client) || client.interactionManager == null) return;
+        if (!target.isAlive() || target.isRemoved()) return;
 
-        AuraSettings s = cfg.snapshot();
-        // was: reach verify fW.m_super(uy, target, slot32 rotation, attackRadius, true) — ray must reach the target
-        NursPlayer p = glue.snapshotPlayer(client, player.isJumping());
-        NursTarget t = glue.snapshotTarget(target);
-        if (p == null || t == null) return;
-        NursCtx ctx = new NursCtx(p, game, s);
-        if (!dev.blossom.aura.nursultan.rotation.RotUtil.rayReaches(ctx, t, sent, s.attackRadius(), true)) return;
-
-        if (cfg.attackOnlyWithWeapon.value() && !isWeapon(player.getMainHandStack())) return;
-        if (s.attackCritsOnly() && !critFalling(player)) return;
-        if (client.interactionManager == null) return;
-
-        // was: sprint reset (aQ != LEGIT): reset sprint state and send STOP_SPRINTING before the attack
-        if (player.isSprinting() && !s.sprint().equals("legit")) {
-            player.setSprinting(false);
+        // A rotation that was meant to go out must really have gone out with this tick's movement packet.
+        if (p.result() != null && !(p.planned() && rotations.applied(player))) {
+            silentSkips++;
+            if (!silentWarned) {
+                silentWarned = true;
+                GuiLog.warn("Aura: the movement packet was not sent with the planned rotation (mixin hook "
+                    + (rotations.hookFired() ? "fired but the rotation was not applied" : "did NOT fire")
+                    + "); attacks are skipped. See /blossomcombat hooks.");
+            }
+            return;
         }
-        // was: ah.m_super(target) — attack + swing; autoBreakEnemyShield handled around it
-        shieldBreakIfNeeded(client, player, target, s);
+        // Without an override the real rotation goes out; with one, the planned rotation. Either must point at the target.
+        Rotation sent = p.result() != null ? p.result().rotation() : AuraRotationBridge.real(player);
+        double range = cfg.range.get();
+        Box box = target.getBoundingBox();
+        V3 lo = new V3(box.minX + HIT_MARGIN, box.minY + HIT_MARGIN, box.minZ + HIT_MARGIN);
+        V3 hi = new V3(box.maxX - HIT_MARGIN, box.maxY - HIT_MARGIN, box.maxZ - HIT_MARGIN);
+        Vec3d e = player.getEyePos();
+        if (!AimMath.rayHitsBox(new V3(e.x, e.y, e.z), AimMath.lookVector(sent.yaw(), sent.pitch()), lo, hi, range)) return;
+        if (!cfg.throughWalls.value() && !player.canSee(target)) return;
+
+        long now = System.nanoTime();
+        if (!weaponOk(player)) return;
+        if (cfg.onlyCriticals.value() && !critFalling(player)) return;
+        boolean legacy = cfg.legacy();
+        if (legacy ? !cps.due(now) : player.getAttackCooldownProgress(0) < 1f) return;
+
         client.interactionManager.attackEntity(player, target);
         player.swingHand(Hand.MAIN_HAND);
-        glue.ticksSinceAttack = 0;
+        if (legacy) cps.clicked(now, cfg.cpsMin.get(), cfg.cpsMax.get());
     }
 
     // ---------------------------------------------------------------- attack conditions
 
-    // the target is unused here; it stays a NursTarget to match the call site (the snapshot, not the entity)
-    private boolean attackReady(MinecraftClient client, ClientPlayerEntity player, NursTarget target, AuraSettings s) {
-        if (game.cannotAttackNow(glue.snapshotPlayer(client, player.isJumping()))) return false;
-        if (s.attackOnlyWithWeapon() && !isWeapon(player.getMainHandStack())) return false;
-        if (s.attackCritsOnly() && !critFalling(player)) return false;
-        return game.attackCooldownProgress() >= 1.0f;
+    /** attackReady for the rotation controller: the attack will be allowed within the next 2-3 ticks (reach already checked). */
+    private boolean attackSoon(ClientPlayerEntity player, long now) {
+        if (!weaponOk(player)) return false;
+        if (cfg.onlyCriticals.value() && !critFalling(player)) return false;
+        return cfg.legacy() ? cps.dueWithin(now, LEAD_NANOS) : player.getAttackCooldownProgress(LEAD_TICKS) >= 1f;
     }
 
+    private boolean weaponOk(ClientPlayerEntity player) {
+        return !cfg.weaponOnly.value() || isWeapon(player.getMainHandStack());
+    }
+
+    /** Vanilla crit conditions of the attacker (the cooldown is checked separately). */
     private static boolean critFalling(ClientPlayerEntity p) {
         return p.fallDistance > 0 && !p.isOnGround() && !p.isClimbing() && !p.isTouchingWater()
-            && !p.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.BLINDNESS)
-            && !p.hasVehicle() && !p.isSprinting();
+            && !p.hasStatusEffect(StatusEffects.BLINDNESS) && !p.hasVehicle() && !p.isSprinting();
     }
 
-    private boolean dontAttackAllowed(MinecraftClient client, ClientPlayerEntity player) {
-        String d = cfg.dontAttackIf.get();
-        if ("openContainer".equals(d) && client.currentScreen != null) return false;
-        if ("elytraFlying".equals(d) && player.isGliding()) return false;
-        if ("usingFood".equals(d) && isFood(player)) return false;
-        return true;
+    private static boolean isWeapon(ItemStack s) {
+        return s.isIn(ItemTags.SWORDS) || s.isIn(ItemTags.AXES) || s.isOf(Items.MACE) || s.isOf(Items.TRIDENT) || isSpear(s);
     }
 
-    private static boolean isFood(ClientPlayerEntity p) {
-        return p.isUsingItem() && net.minecraft.component.DataComponentTypes.FOOD != null
-            && p.getActiveItem().contains(net.minecraft.component.DataComponentTypes.FOOD);
+    /** Spears are matched by item id ("..._spear") so this does not depend on a tag constant. */
+    private static boolean isSpear(ItemStack s) {
+        return Registries.ITEM.getId(s.getItem()).getPath().endsWith("_spear");
     }
 
-    private static boolean isWeapon(net.minecraft.item.ItemStack stack) {
-        return stack.isIn(net.minecraft.registry.tag.ItemTags.SWORDS)
-            || stack.isIn(net.minecraft.registry.tag.ItemTags.AXES)
-            || stack.isOf(net.minecraft.item.Items.MACE)
-            || stack.isOf(net.minecraft.item.Items.TRIDENT);
-    }
-
-    // ---------------------------------------------------------------- target selection (pU port)
-
-    private NursTarget selectTarget(MinecraftClient client, ClientPlayerEntity player, AuraSettings s, NursPlayer p) {
-        double range = s.attackRadius() + s.detectionRadius();   // was: m_goto() = radius (+detection toggle)
-        NursVec3 eye = p.eyePos();
-        NursTarget best = null;
-        double bestKey = Double.POSITIVE_INFINITY;
-        double bestDist = Double.POSITIVE_INFINITY;
-        var candidates = client.world.getEntitiesByClass(LivingEntity.class,
-            player.getBoundingBox().expand(range + 0.5), e -> e != player && e.isAlive() && !(e instanceof net.minecraft.entity.decoration.ArmorStandEntity));
-        for (LivingEntity e : candidates) {
-            if (e.isSpectator()) continue;
-            NursTarget t = glue.snapshotTarget(e);
-            if (!kindAllowed(t, e, s)) continue;
-            double dist = eye.distance(t.box().center());
-            if (dist > range) continue;
-            if (!s.attackThroughWalls() && !player.canSee(e)) continue;
-            Vec3d ec = player.getEyePos();
-            Vec3d tc = e.getBoundingBox().getCenter();
-            double yawTo = Math.toDegrees(Math.atan2(tc.z - ec.z, tc.x - ec.x)) - 90.0;
-            double angle = Math.abs(MathHelper.wrapDegrees((float)(yawTo - player.getYaw())));
-            double key = priorityKey(s.priorityBy(), dist, t, angle);
-            if (key < bestKey || (key == bestKey && dist < bestDist)) {
-                best = t;
-                bestKey = key;
-                bestDist = dist;
-            }
-        }
-        return best;
-    }
-
-    /**
-     * was: pU target-category filter. The original categories were a multi-select; here they are one option, so each
-     * option filters to its category (SUBSTITUTION documented in NURSULTAN_AURA.md, item 10). "invisibles" targets
-     * invisible entities, "naked" targets unarmored players (the naked marker inherited from the previous Aura code).
-     */
-    private boolean kindAllowed(NursTarget t, LivingEntity e, AuraSettings s) {
-        return switch (s.targets()) {
-            case "players" -> e instanceof net.minecraft.entity.player.PlayerEntity;
-            case "mobs" -> e instanceof net.minecraft.entity.mob.MobEntity;
-            case "villagers" -> e instanceof net.minecraft.entity.passive.MerchantEntity;
-            case "invisibles" -> t.invisible();
-            case "naked" -> e instanceof net.minecraft.entity.player.PlayerEntity && t.armor() <= 0;
-            default -> true;
-        };
-    }
-
-    /** was: Rf priority. distance → distance, health → lowest health, fov → smallest angle, armor → lowest armor, all → SMART (distance+health mix). */
-    private double priorityKey(String by, double dist, NursTarget t, double angleDeg) {
-        return switch (by) {
-            case "health" -> t.health();                       // was: Rf HEALTH — lowest health wins
-            case "armor" -> t.armor();                         // was: Rf ARMOR — lowest armor wins
-            case "fov" -> angleDeg;                            // was: Rf FOV — smallest angle wins
-            case "all" -> dist + t.health() * 0.5;             // was: Rf SMART — mixed distance/health
-            default -> dist;                                   // was: Rf DISTANCE
-        };
-    }
-
-    // ---------------------------------------------------------------- shield break (su.m_super(uy, target) port)
-
-    private void shieldBreakIfNeeded(MinecraftClient client, ClientPlayerEntity player, LivingEntity target, AuraSettings s) {
-        if (!s.autoBreakEnemyShield()) return;
-        if (!(target instanceof net.minecraft.entity.player.PlayerEntity p)) return;
-        boolean blocking = p.isBlocking() || p.isUsingItem();
-        if (!blocking) return;
-        // was: swap to an axe (sW helpers), attack, swap back; here: swap the hotbar slot to an axe for this tick
-        int slot = -1;
-        for (int i = 0; i < 9; i++) {
-            if (player.getInventory().getStack(i).isIn(net.minecraft.registry.tag.ItemTags.AXES)) {
-                slot = i;
-                break;
-            }
-        }
-        if (slot >= 0 && slot != player.getInventory().getSelectedSlot()) {
-            axeRestoreSlot = player.getInventory().getSelectedSlot();
-            player.getInventory().setSelectedSlot(slot);
-        }
+    private static boolean eating(ClientPlayerEntity p) {
+        return p.isUsingItem() && p.getActiveItem().contains(DataComponentTypes.FOOD);
     }
 
     private static boolean playable(MinecraftClient client) {
@@ -322,36 +255,113 @@ public final class AuraModule {
             && !client.isPaused() && client.isWindowFocused();
     }
 
-    /** HUD hook: the FOV circle is drawn when the module is enabled and Show FOV is on. */
-    public boolean fovCircleVisible() {
-        return module.enabled() && cfg.showFov.value();
+    // ---------------------------------------------------------------- targets
+
+    private LivingEntity selectTarget(MinecraftClient client, ClientPlayerEntity player) {
+        double range = cfg.range.get();
+        Vec3d ev = player.getEyePos();
+        V3 eye = new V3(ev.x, ev.y, ev.z);
+        Rotation real = AuraRotationBridge.real(player);
+        boolean focused = AuraConfig.TARGET_FOCUSED.equals(cfg.targetMode.get());
+
+        if (focused && lockedId >= 0 && client.world.getEntityById(lockedId) instanceof LivingEntity locked
+            && !Double.isNaN(check(client, player, locked, eye, real, range))) {
+            return locked;
+        }
+        lockedId = -1;
+
+        AuraPriority priority = AuraPriority.byId(cfg.priority.get());
+        LivingEntity best = null;
+        double bestKey = Double.POSITIVE_INFINITY, bestDistance = Double.POSITIVE_INFINITY;
+        for (LivingEntity e : client.world.getEntitiesByClass(LivingEntity.class, player.getBoundingBox().expand(range + 0.5), c -> c != player)) {
+            double distance = check(client, player, e, eye, real, range);
+            if (Double.isNaN(distance)) continue;
+            Box b = e.getBoundingBox();
+            Rotation toCenter = RotationMath.toTarget(eye.x(), eye.y(), eye.z(),
+                (b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2);
+            double key = priority.key(distance, e.getHealth() + e.getAbsorptionAmount(), e.getArmor(),
+                RotationMath.angleBetween(real, toCenter));
+            if (key < bestKey || (key == bestKey && distance < bestDistance)) {
+                best = e;
+                bestKey = key;
+                bestDistance = distance;
+            }
+        }
+        if (focused && best != null) lockedId = best.getId();
+        return best;
     }
 
-    /** Enabled state of the module (for the Target ESP mode resolution). */
-    public boolean enabled() {
-        return module.enabled();
+    /** @return the distance from the eye to the hitbox if {@code e} is a valid target now, NaN otherwise */
+    private double check(MinecraftClient client, ClientPlayerEntity player, LivingEntity e, V3 eye, Rotation real, double range) {
+        if (e == player || !e.isAlive() || e.isRemoved() || e.isSpectator() || e instanceof ArmorStandEntity) return Double.NaN;
+        if (!kindAllowed(client, e)) return Double.NaN;
+        Box b = e.getBoundingBox();
+        double distance = AimMath.distanceToBox(eye, new V3(b.minX, b.minY, b.minZ), new V3(b.maxX, b.maxY, b.maxZ));
+        if (!(distance <= range)) return Double.NaN;
+        if (!cfg.throughWalls.value() && !player.canSee(e)) return Double.NaN;
+        if (cfg.fovEnabled.value()) {
+            Rotation toCenter = RotationMath.toTarget(eye.x(), eye.y(), eye.z(),
+                (b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2);
+            if (!FovFilter.allows(rotationSettings, real, toCenter)) return Double.NaN;
+        }
+        if (cfg.weaponCheck.value() && !(isWeapon(e.getMainHandStack()) || isWeapon(e.getOffHandStack()))) return Double.NaN;
+        return distance;
     }
 
-    /** The Target ESP mode of the Aura (was: the aX setting — it drives the ESP while Aura is on). */
-    public String targetEspMode() {
-        return cfg.showTarget.get();
+    private boolean kindAllowed(MinecraftClient client, LivingEntity e) {
+        return switch (kind(client, e)) {
+            case PLAYER -> {
+                PlayerEntity p = (PlayerEntity) e;
+                yield cfg.players.value()
+                    && (!p.isInvisible() || cfg.invisiblePlayers.value())
+                    && (cfg.nakedPlayers.value() || !naked(p))
+                    && !(cfg.botCheck.value() && isBot(client, p));
+            }
+            case NPC -> cfg.npcs.value();
+            case VILLAGER -> cfg.villagers.value();
+            case ANIMAL -> cfg.animals.value();
+            case MOB -> cfg.mobs.value();
+            case OTHER -> false;
+        };
     }
 
-    /** ARGB color for the FOV circle (was: az reading the renderColor setting). */
-    public int renderColor() {
-        return (0xFF000000 | cfg.renderColor.get().intValue());
+    /** Unclassified entity types (iron golems, fish, bosses that are not Monster, ...) are never targeted. */
+    private static Kind kind(MinecraftClient client, LivingEntity e) {
+        if (e instanceof PlayerEntity p) return isNpc(client, p) ? Kind.NPC : Kind.PLAYER;
+        if (e instanceof MerchantEntity) return Kind.VILLAGER;
+        if (e instanceof AnimalEntity) return Kind.ANIMAL;
+        if (e instanceof Monster) return Kind.MOB;
+        return Kind.OTHER;
     }
 
-    private boolean applySilent(ClientPlayerEntity player, RotValue r) {
-        if (!Float.isFinite(r.yaw) || !Float.isFinite(r.pitch)) return false;
-        RotationManager.INSTANCE.planSilent(player, new dev.blossom.combat.math.AimMath.Rot(r.yaw, r.pitch));
-        return true;
+    /**
+     * NPC heuristic (plugin NPCs are player entities): not in the tab list, or a version-2 UUID. The version-2 UUID is the
+     * marker Citizens-style plugins are known to use; not verified here, check it on your server.
+     */
+    private static boolean isNpc(MinecraftClient client, PlayerEntity p) {
+        ClientPlayNetworkHandler handler = client.getNetworkHandler();
+        return handler == null || handler.getPlayerListEntry(p.getUuid()) == null || p.getUuid().version() == 2;
     }
 
-    /** sV port used by the module (delegates to the ported gcdQuantize). */
-    private static final class NursGlueMath {
-        static float gcdQuantize(float refYaw, float value, double sensitivity) {
-            return dev.blossom.aura.nursultan.core.NursMath.gcdQuantize(refYaw, value, sensitivity);
+    /** Bot Check heuristic on top of the NPC rule: not a valid Java username, or another player in the world has the same name. */
+    private static boolean isBot(MinecraftClient client, PlayerEntity p) {
+        String name = p.getName().getString();
+        if (!AuraNames.looksLikePlayerName(name)) return true;
+        int same = 0;
+        for (PlayerEntity other : client.world.getPlayers()) if (name.equals(other.getName().getString())) same++;
+        return same > 1;
+    }
+
+    private static boolean naked(PlayerEntity p) {
+        return p.getEquippedStack(EquipmentSlot.HEAD).isEmpty() && p.getEquippedStack(EquipmentSlot.CHEST).isEmpty()
+            && p.getEquippedStack(EquipmentSlot.LEGS).isEmpty() && p.getEquippedStack(EquipmentSlot.FEET).isEmpty();
+    }
+
+    private void fault(RuntimeException e) {
+        resetState();
+        if (!faultLogged) {
+            faultLogged = true;
+            GuiLog.warn("Aura tick failed (logged once, Aura state was reset): " + e);
         }
     }
 }

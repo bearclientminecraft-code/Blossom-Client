@@ -385,18 +385,40 @@ public final class SoulTargetEsp {
             discBasis[7] = by;
             discBasis[8] = bz;
 
-            renderSpark(world, rad, color, alpha);
+            renderDisc(world, rad, color, alpha);
         }
     }
 
-    /** Soft spark: glow.png billboard on the same basis (was: a procedural 2-ring disc fan). */
-    private void renderSpark(WorldRenderer world, double rad, int color, double alpha) {
-        int argb = Color.withAlpha(color, (int) Math.round(255 * alpha));
-        world.texturedBillboard(dev.blossom.render.mc.WorldTextures.GLOW,
-            discBasis[0], discBasis[1], discBasis[2],
-            discBasis[3], discBasis[4], discBasis[5],
-            discBasis[6], discBasis[7], discBasis[8],
-            rad, argb, true);
+    private void renderDisc(WorldRenderer world, double rad, int color, double alpha) {
+        int cCenter = Color.withAlpha(color, (int) Math.round(255 * alpha));
+        int cMid = Color.withAlpha(color, (int) Math.round(255 * alpha * 0.45));
+        int cEdge = Color.withAlpha(color, 0);
+        double innerR = rad * 0.5;
+
+        for (int s = 0; s < 8; s++) {
+            double t0 = s * Math.PI / 4.0;
+            double t1 = (s + 1) * Math.PI / 4.0;
+            double c0 = Math.cos(t0), s0 = Math.sin(t0);
+            double c1 = Math.cos(t1), s1 = Math.sin(t1);
+
+            setDiscVertex(0, 0.0, 1.0, 0.0);
+            setDiscVertex(1, innerR, c0, s0);
+            setDiscVertex(2, innerR, c1, s1);
+            setDiscVertex(3, 0.0, 1.0, 0.0);
+            world.quad(quad, cCenter, cMid, cMid, cCenter, false);
+
+            setDiscVertex(0, innerR, c0, s0);
+            setDiscVertex(1, rad, c0, s0);
+            setDiscVertex(2, rad, c1, s1);
+            setDiscVertex(3, innerR, c1, s1);
+            world.quad(quad, cMid, cEdge, cEdge, cMid, false);
+        }
+    }
+
+    private void setDiscVertex(int slot, double r, double cosA, double sinA) {
+        for (int m = 0; m < 3; m++) {
+            quad[slot * 3 + m] = discBasis[m] + (discBasis[3 + m] * cosA + discBasis[6 + m] * sinA) * r;
+        }
     }
 
     /**

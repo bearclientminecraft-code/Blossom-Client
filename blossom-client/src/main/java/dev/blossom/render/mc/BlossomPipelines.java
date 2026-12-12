@@ -63,15 +63,6 @@ public final class BlossomPipelines {
     public static final RenderPipeline WORLD_QUADS_NO_DEPTH = worldQuads("world_quads_no_depth", DepthTestFunction.NO_DEPTH_TEST);
 
     /**
-     * World pipelines for textured quads (Target ESP sprites/glow), vanilla position_tex_color shader, one
-     * RenderLayer per texture (the layer binds Sampler0, see WorldLayers).
-     * UNVERIFIED on 1.21.11: the shader ids "core/position_tex_color" and VertexFormats.POSITION_TEXTURE_COLOR
-     * (one-line fixes if Loom names them differently, same as the other UNVERIFIED render API names).
-     */
-    public static final RenderPipeline WORLD_TEX_DEPTH = worldTex("world_tex_depth", DepthTestFunction.LEQUAL_DEPTH_TEST);
-    public static final RenderPipeline WORLD_TEX_NO_DEPTH = worldTex("world_tex_no_depth", DepthTestFunction.NO_DEPTH_TEST);
-
-    /**
      * Visuals: animated world effects (Block Overlay fill/outline). Depth-tested, no depth write. Uses UI_FORMAT with
      * repurposed fields, see dev.blossom.visuals.render.FxVertex.
      */
@@ -119,21 +110,6 @@ public final class BlossomPipelines {
                 .withDepthWrite(false)
                 .withCull(false)
                 .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.QUADS)
-                .build());
-    }
-
-    private static RenderPipeline worldTex(String name, DepthTestFunction depth) {
-        return (
-            guiBase()
-                .withLocation(id("pipeline/" + name))
-                .withVertexShader(Identifier.ofVanilla("core/position_tex_color"))
-                .withFragmentShader(Identifier.ofVanilla("core/position_tex_color"))
-                .withSampler("Sampler0")
-                .withBlend(BlendFunction.TRANSLUCENT)
-                .withDepthTestFunction(depth)
-                .withDepthWrite(false)
-                .withCull(false)
-                .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
                 .build());
     }
 

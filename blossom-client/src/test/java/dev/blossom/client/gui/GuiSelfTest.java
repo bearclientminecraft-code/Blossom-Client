@@ -597,7 +597,7 @@ public final class GuiSelfTest {
             check(!empty, lang + " has no empty values");
             int identical = 0;
             for (String k : files.get("en").stringPropertyNames()) if (files.get(lang).getProperty(k).equals(files.get("en").getProperty(k))) identical++;
-            int proper = 0;   // proper names (the 18 premium theme names) and the UID label are the same in every language
+            int proper = 0;   // proper names (the 17 premium theme names) and the UID label are the same in every language
             for (String k : files.get("en").stringPropertyNames()) if ((k.startsWith("theme.") || k.equals("profile.uid")) && files.get(lang).getProperty(k).equals(files.get("en").getProperty(k))) proper++;
             check(identical - proper < 12, lang + " is really translated (identical to en: " + (identical - proper) + ")");
         }
@@ -817,9 +817,9 @@ public final class GuiSelfTest {
         ns.set(dev.blossom.client.gui.layout.NumberText.parse("4,3").getAsDouble());
         check(ns.value() == 4.5, "a typed module value snaps to the step: " + ns.value());
 
-        // the 18 premium themes
+        // the 18 premium themes (17 rows from premium_themes.xlsx plus Midnight Noel)
         List<AccentTheme> prem = dev.blossom.client.gui.theme.PremiumThemes.ALL;
-        check(prem.size() == 18, "18 themes from premium_themes.xlsx");
+        check(prem.size() == 18, "18 premium themes");
         java.util.Set<String> ids = new java.util.HashSet<>();
         ids.add(BlossomTheme.THEME.id());
         Properties en = new Properties(), ru = new Properties(), de = new Properties();

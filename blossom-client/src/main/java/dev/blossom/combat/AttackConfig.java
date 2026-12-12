@@ -1,7 +1,5 @@
 package dev.blossom.combat;
 
-import dev.blossom.aura.nursultan.core.RotValue;
-import dev.blossom.aura.nursultan.rotation.RotationModes;
 import dev.blossom.client.gui.module.Module;
 import dev.blossom.client.gui.module.ModuleCategory;
 import dev.blossom.client.gui.module.setting.BooleanSetting;
@@ -20,22 +18,11 @@ import static dev.blossom.combat.CombatSettings.*;
 
 /** Settings and per-module state of Auto Mace and Auto Stun Slam (Stun adds three settings and its own Mace Slot). */
 final class AttackConfig {
-    enum Rotation {
-        GRIM_SNAP, SNAP_LEGIT, BASIC,
-        /** one of the seven Nursultan modes, resolved by {@link AttackConfig#nursMode()} */ NURS;
-
-        /** GRIM_SNAP and the Nursultan modes send the rotation through the movement-packet hook (silent, camera still). */
-        boolean silent() { return this == GRIM_SNAP || this == NURS; }
-    }
+    enum Rotation { GRIM_SNAP, SNAP_LEGIT, BASIC }
 
     final KeySetting key;
     final ModeSetting rotation = mode("rotation", "Rotation", "grim_snap",
-        opt("grim_snap", "GrimAC Snap"), opt("snap_legit", "Snap Legit"), opt("basic", "Basic"),
-        // the seven Nursultan rotation modes (RotationModes ids: grimVulcan, holyworld, matrixVulcan,
-        // legit, spooky, legitSnap, funtimeSnap); resolved in nursMode()
-        opt("grim_vulcan", "Grim Vulcan"), opt("holyworld", "HolyWorld"), opt("matrix", "Matrix"),
-        opt("legit", "Legit"), opt("spooky", "Spooky"), opt("legit_snap", "Legit Snap"),
-        opt("funtime_snap", "Funtime Snap"));
+        opt("grim_snap", "GrimAC Snap"), opt("snap_legit", "Snap Legit"), opt("basic", "Basic"));
     final ModeSetting mode = mode("mode", "Mode", "hold", opt("hold", "Hold key"), opt("auto", "Always"));
     final NumberSetting attackDelay = number("attack_delay", "Attack Delay (ms)", 50, 0, 150);
     final NumberSetting humanize = CombatSettings.humanize();
@@ -61,8 +48,6 @@ final class AttackConfig {
     long readyAt;
     /** Target this module would act on, refreshed every tick by the controller (also handed to Target Esp as a hint). */
     LivingEntity candidate;
-    /** Last rotation the Nursultan mode produced for this module (the five-arg compute "previous"); null when the module lost its target. */
-    RotValue lastNursRotation;
 
     AttackConfig(String id, String name, String description, String defaultKey, boolean stun) {
         key = CombatSettings.key(defaultKey);
@@ -93,22 +78,7 @@ final class AttackConfig {
         return switch (rotation.get()) {
             case "snap_legit" -> Rotation.SNAP_LEGIT;
             case "basic" -> Rotation.BASIC;
-            case "grim_vulcan", "holyworld", "matrix", "legit", "spooky", "legit_snap", "funtime_snap" -> Rotation.NURS;
             default -> Rotation.GRIM_SNAP;
-        };
-    }
-
-    /** The selected Nursultan mode, or null when Rotation is one of the three original options. */
-    RotationModes nursMode() {
-        return switch (rotation.get()) {
-            case "grim_vulcan" -> RotationModes.GRIM;
-            case "holyworld" -> RotationModes.HOLYWORLD;
-            case "matrix" -> RotationModes.MATRIX;
-            case "legit" -> RotationModes.LEGIT;
-            case "spooky" -> RotationModes.SPOOKY;
-            case "legit_snap" -> RotationModes.LEGIT_SNAP;
-            case "funtime_snap" -> RotationModes.FUNTIME_SNAP;
-            default -> null;
         };
     }
 
